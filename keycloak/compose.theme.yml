@@ -1,0 +1,7 @@
+services:
+  keycloak:
+    volumes:
+      - type: bind
+        source: ${GESTACOLHE_THEME_DIR:?Informe o caminho absoluto de keycloak/themes/gestacolhe}
+        target: /opt/keycloak/themes/gestacolhe
+        read_only: true

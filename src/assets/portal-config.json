@@ -1,0 +1,11 @@
+{
+  "apiBase": "http://localhost:8080/api/v1",
+  "oidc": {
+    "clientId": "gestacolhe-local",
+    "authorizationEndpoint": "http://localhost:8180/realms/gestacolhe/protocol/openid-connect/auth",
+    "tokenEndpoint": "http://localhost:8180/realms/gestacolhe/protocol/openid-connect/token",
+    "endSessionEndpoint": "http://localhost:8180/realms/gestacolhe/protocol/openid-connect/logout",
+    "scope": "openid profile"
+  },
+  "demo": false
+}

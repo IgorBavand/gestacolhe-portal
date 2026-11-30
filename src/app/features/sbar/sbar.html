@@ -1,0 +1,30 @@
+<section class="panel stack">
+  <h2><app-icon name="clipboard"/> Registro SBAR</h2>
+  <p *ngIf="busy" role="status">Aguarde…</p>
+  <p *ngIf="notice" class="notice" role="status">{{notice}}</p>
+  <p *ngIf="error" class="error" role="alert">{{error}}</p>
+  <div *ngIf="!draft && !busy"><button (click)="load()">Carregar SBAR</button></div>
+  <ng-container *ngIf="draft">
+    <p><strong>{{draft.approvedAt ? 'Aprovado' : 'Rascunho'}}</strong> · Versão {{draft.version}}</p>
+    <div *ngIf="local as edits" class="stack">
+      <h3>Edição local</h3>
+      <div *ngFor="let field of fields"><strong>{{field.label}}</strong><p class="preserve-text">{{edits[field.key]}}</p></div>
+      <div class="inline"><button *ngIf="!draft.approvedAt && !locked" (click)="restore()">Reaplicar edição local</button><button (click)="local = undefined">Descartar edição local</button></div>
+    </div>
+    <div class="stack" *ngIf="draft.approvedAt || locked; else editor">
+      <div *ngFor="let field of fields"><strong>{{field.label}}</strong><p class="preserve-text">{{draft.content[field.wire]}}</p></div>
+    </div>
+    <ng-template #editor>
+      <form class="stack" [formGroup]="form" (ngSubmit)="submit('save')">
+        <fieldset [disabled]="busy" class="form-grid">
+          <legend>Conteúdo do registro</legend>
+          <label *ngFor="let field of fields">{{field.label}}<textarea [formControlName]="field.key" [id]="field.key" [attr.maxlength]="field.max" [attr.aria-invalid]="form.controls[field.key].touched && form.controls[field.key].invalid"></textarea><small *ngIf="form.controls[field.key].touched && form.controls[field.key].invalid">Preencha este campo.</small></label>
+        </fieldset>
+        <div class="inline"><button [disabled]="busy || !!local" class="primary">Salvar rascunho</button><button type="button" [disabled]="busy || form.dirty || !!local" (click)="submit('generate')"><app-icon name="sparkles"/>Gerar rascunho com IA</button></div>
+      </form>
+      <p *ngIf="form.dirty">Salve as edições antes de gerar ou aprovar o registro.</p>
+      <label class="check-label"><input type="checkbox" [formControl]="confirmation"> Conferi a versão salva e autorizo a aprovação deste SBAR.</label>
+      <div><button class="primary" [disabled]="busy || form.dirty || !!local || !confirmation.value" (click)="submit('approve')"><app-icon name="check"/>Aprovar SBAR</button></div>
+    </ng-template>
+  </ng-container>
+</section>

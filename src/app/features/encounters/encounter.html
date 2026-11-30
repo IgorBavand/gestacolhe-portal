@@ -1,0 +1,47 @@
+<header class="encounter-header">
+  <a routerLink="/fila" class="back-link"><app-icon name="back"/>Voltar à fila</a>
+  <div class="page-heading">
+    <div><h1>{{patient?.fullName || 'Atendimento'}}</h1><p>{{portal.unit?.name}} <span *ngIf="patient">· Nascimento {{patient.birthDate | date:'dd/MM/yyyy':'UTC'}}</span></p></div>
+    <span class="badge" [attr.data-status]="encounter.status"><span class="status-dot"></span>{{labels[encounter.status]}}</span>
+  </div>
+  <nav class="tabs" aria-label="Seções do atendimento">
+    <button (click)="panel = 'overview'" [attr.aria-pressed]="panel === 'overview'">Visão geral</button>
+    <button (click)="panel = 'assessments'" [attr.aria-pressed]="panel === 'assessments'">Avaliações</button>
+    <button (click)="panel = 'sbar'; sbarVisited = true" [attr.aria-pressed]="panel === 'sbar'">SBAR</button>
+    <button (click)="panel = 'prenatal'" [attr.aria-pressed]="panel === 'prenatal'">Pré-natal</button>
+    <button *ngIf="canAssess" (click)="panel = 'triage'" [attr.aria-pressed]="panel === 'triage'">Triagem</button>
+  </nav>
+</header>
+<p class="error" role="alert" *ngIf="error">{{error}}</p>
+<p class="error" role="alert" *ngIf="loadError">{{loadError}} <button (click)="load()">Atualizar atendimento</button></p>
+<p class="notice" role="status" *ngIf="notice">{{notice}}</p>
+<p role="status" *ngIf="!loaded && !loadError">Carregando atendimento…</p>
+<section class="panel stack" *ngIf="panel === 'overview'">
+  <h2>Visão geral</h2>
+  <p><strong>Abertura</strong> {{encounter.openedAt | date:'dd/MM/yyyy, HH:mm'}}</p>
+  <p *ngIf="encounter.assignedTo"><strong>Responsável</strong> {{mine ? 'Você' : 'Outro profissional · ' + encounter.assignedTo.slice(0,8)}}</p>
+  <p *ngIf="encounter.closedAt"><strong>Encerramento</strong> {{encounter.closedAt | date:'dd/MM/yyyy, HH:mm'}}</p>
+  <div class="inline" *ngIf="loaded">
+    <button *ngIf="encounter.status === 'WAITING'" class="primary" [disabled]="busy" (click)="action('claim')">Assumir atendimento</button>
+    <button *ngIf="canAssess" class="primary" (click)="panel = 'triage'">{{encounter.status === 'TRIAGED' ? 'Registrar reavaliação' : 'Registrar triagem'}}</button>
+    <button *ngIf="mine && encounter.status === 'TRIAGED'" [disabled]="busy" (click)="panel = 'close'">Encerrar atendimento</button>
+  </div>
+</section>
+<section class="panel stack" *ngIf="panel === 'close'">
+  <h2>Encerrar atendimento?</h2>
+  <div class="inline"><button class="primary" [disabled]="busy || !mine || encounter.status !== 'TRIAGED'" (click)="action('close')">Confirmar encerramento</button><button [disabled]="busy" (click)="panel = 'overview'">Cancelar</button></div>
+</section>
+<app-triage *ngIf="canAssess" [hidden]="panel !== 'triage'" [path]="path" [cycle]="cycle" (saved)="saved($event.assessment, $event.cycle)"/>
+<ng-container *ngIf="panel === 'assessments' || panel === 'sbar'">
+  <section class="panel stack">
+    <h2>Avaliações registradas</h2>
+    <p *ngIf="!assessments.length">Nenhuma avaliação nesta página.</p>
+    <div class="inline" *ngIf="assessments.length">
+      <button *ngFor="let item of assessments" [attr.aria-pressed]="item.id === active?.id" (click)="active = item">{{item.createdAt | date:'dd/MM/yyyy, HH:mm:ss'}}</button>
+    </div>
+    <div class="inline" *ngIf="offset || assessments.length === limit"><button [disabled]="!offset" (click)="load(offset - limit)">Anterior</button><button [disabled]="assessments.length < limit" (click)="load(offset + limit)">Próxima</button></div>
+  </section>
+  <app-result [result]="active?.result" [decision]="active?.decision" [reason]="active?.decisionReason"/>
+</ng-container>
+<app-sbar *ngIf="sbarVisited && active" [hidden]="panel !== 'sbar'" [path]="draftPath"/>
+<app-prenatal *ngIf="panel === 'prenatal'" [patientId]="encounter.patientId" [result]="prenatalResult" [selectedCycle]="cycle" (cycleSelected)="linkCycle($event)"/>

@@ -1,0 +1,33 @@
+<div class="page-heading">
+  <div><p class="breadcrumb"><app-icon name="team"/>Administração</p><h1>Equipe da unidade</h1><p>Gerencie os profissionais e os vínculos institucionais da unidade.</p></div>
+  <button class="primary" *ngIf="!creating" [disabled]="busy" (click)="creating = true; selected = undefined; error = ''; notice = ''"><app-icon name="plus"/>Cadastrar profissional</button>
+</div>
+<p *ngIf="error" class="error" role="alert">{{error}}</p>
+<p *ngIf="notice" class="notice" role="status">{{notice}}</p>
+<form class="panel stack" *ngIf="creating" [formGroup]="form" (ngSubmit)="create()">
+  <h2>Cadastrar profissional</h2>
+  <p>Use o identificador da conta institucional e confira os dados do conselho para o vínculo assistencial.</p>
+  <div class="form-grid"><label *ngFor="let field of fields">{{field.label}}<input [formControlName]="field.key" [id]="field.key" [attr.maxlength]="field.max" [attr.aria-invalid]="form.controls[field.key].touched && form.controls[field.key].invalid"><small *ngIf="form.controls[field.key].touched && form.controls[field.key].invalid">Confira o preenchimento.</small></label></div>
+  <div class="inline"><button class="primary" [disabled]="busy">Salvar profissional</button><button type="button" [disabled]="busy" (click)="creating = false">Cancelar</button></div>
+</form>
+<section class="panel stack" *ngIf="selected as person">
+  <h2>Vínculo de {{person.displayName}}</h2>
+  <p>Registro no conselho: {{person.registration ? person.council + ' · ' + person.registration + ' · ' + person.registrationRegion : 'não informado'}}</p>
+  <label>Perfil na unidade <select [formControl]="role"><option value="CLINICIAN">Equipe assistencial</option><option value="ADMIN">Administração</option></select></label>
+  <label class="check-label"><input type="checkbox" [formControl]="active"> Vínculo ativo</label>
+  <label *ngIf="needsVerification" class="check-label"><input type="checkbox" [formControl]="verified"> Conferi o registro no conselho profissional.</label>
+  <div class="inline"><button class="primary" [disabled]="busy || (needsVerification && !verified.value)" (click)="save()">Salvar vínculo</button><button [disabled]="busy" (click)="selected = undefined">Fechar</button></div>
+</section>
+<section class="panel stack" *ngIf="!creating">
+  <h2>Profissionais cadastrados</h2>
+  <p *ngIf="loading" role="status">Carregando equipe…</p>
+  <p *ngIf="!loading && !rows.length">Nenhum profissional nesta página.</p>
+  <div class="record-list">
+    <div class="record-row" *ngFor="let row of rows">
+      <div><strong>{{row.displayName}}</strong><small>{{row.role === 'ADMIN' ? 'Administração' : 'Equipe assistencial'}}</small></div>
+      <span class="badge" [attr.data-status]="row.active ? 'TRIAGED' : 'CLOSED'"><app-icon [name]="row.active ? 'check' : 'minus'"/>{{row.active ? 'Ativo' : 'Inativo'}}</span>
+      <button [disabled]="busy || row.id === portal.session?.professional?.id" (click)="edit(row)">Gerenciar vínculo</button>
+    </div>
+  </div>
+  <div class="inline" *ngIf="offset || rows.length === limit"><button [disabled]="loading || !offset" (click)="load(offset - limit)">Anterior</button><button [disabled]="loading || rows.length < limit" (click)="load(offset + limit)">Próxima</button></div>
+</section>
