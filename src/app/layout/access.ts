@@ -14,7 +14,7 @@ import { IconComponent } from '../shared/icon';
         <p>Portal da equipe de atendimento</p>
       </div>
       <div class="access-panel">
-        <p *ngIf="portal.busy" role="status">Carregando acesso…</p>
+        <p *ngIf="portal.busy || portal.changingUnit" role="status">Carregando acesso…</p>
         <p *ngIf="portal.error" class="error" role="alert">{{portal.error}}</p>
         <ng-container *ngIf="!portal.busy && !portal.session">
           <h2>{{portal.expired ? 'Sua sessão expirou' : 'Acesse o portal'}}</h2>
@@ -26,7 +26,7 @@ import { IconComponent } from '../shared/icon';
             <div class="inline"><button (click)="portal.startDemo('CLINICIAN')">Equipe assistencial</button><button (click)="portal.startDemo('ADMIN')">Administração</button></div>
           </div>
         </ng-container>
-        <ng-container *ngIf="!portal.busy && portal.session">
+        <ng-container *ngIf="!portal.busy && !portal.changingUnit && portal.session">
           <h2>{{portal.session.units.length ? 'Selecionar unidade' : 'Acesso à unidade'}}</h2>
           <p *ngIf="!portal.session.units.length">Solicite à administração da unidade a ativação do seu vínculo institucional.</p>
           <div class="stack">

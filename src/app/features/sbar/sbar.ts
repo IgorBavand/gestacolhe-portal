@@ -20,7 +20,6 @@ const fields = [
 })
 export class SbarComponent implements OnChanges, OnDestroy {
   @Input() path = '';
-  @Input() locked = false;
   fields = fields;
   form = new FormGroup({
     situation: this.control(1000), background: this.control(1000),
@@ -29,6 +28,10 @@ export class SbarComponent implements OnChanges, OnDestroy {
   confirmation = new FormControl(false, { nonNullable: true });
   draft?: Draft;
   local?: SbarContent;
+  selectedFields = new Set<keyof SbarContent>();
+  serverChanged = false;
+  private checking?: Subscription;
+  get hasEdits() { return this.form.dirty || !!this.local; }
   busy = false;
   error = '';
   notice = '';
@@ -38,34 +41,71 @@ export class SbarComponent implements OnChanges, OnDestroy {
     return new FormControl('', { nonNullable: true, validators: [Validators.maxLength(max), control => control.value.trim() ? null : { required: true }] });
   }
   ngOnChanges() {
+    this.checking?.unsubscribe();
     this.local = undefined;
+    this.selectedFields.clear();
+    this.serverChanged = false;
     this.notice = '';
     this.error = '';
     this.draft = undefined;
+    this.form.reset();
     this.load();
   }
-  ngOnDestroy() { this.task?.unsubscribe(); }
+  ngOnDestroy() { this.task?.unsubscribe(); this.checking?.unsubscribe(); }
+  checkForUpdates() {
+    if (!this.draft || this.busy || this.serverChanged || (this.checking && !this.checking.closed)) return;
+    const version = this.draft.version;
+    this.checking = this.portal.records<Draft>('GET', this.path).subscribe({
+      next: latest => { if (this.draft?.version === version && latest.version !== version) this.serverChanged = true; },
+      error: () => {}
+    });
+  }
   load() {
     this.task?.unsubscribe();
     this.busy = true;
+    this.error = '';
     this.task = this.portal.records<Draft>('GET', this.path).subscribe({
-      next: draft => this.apply(draft),
+      next: draft => {
+        if (this.form.dirty && draft.version === this.draft?.version && !this.local) {
+          this.busy = false;
+          this.serverChanged = false;
+          return;
+        }
+        if (this.form.dirty && !this.local) this.keepLocal(this.form.getRawValue());
+        this.apply(draft);
+      },
       error: error => { this.error = message(error); this.busy = false; }
     });
   }
   private apply(draft: Draft) {
     this.draft = draft;
+    this.serverChanged = false;
     const { situacao, breveHistorico, avaliacao, recomendacao } = draft.content;
     this.form.reset({ situation: situacao, background: breveHistorico, assessment: avaliacao, recommendation: recomendacao });
     this.confirmation.reset();
     this.busy = false;
   }
+  private keepLocal(content: SbarContent) {
+    this.local = content;
+    this.selectedFields.clear();
+  }
+  toggleField(key: keyof SbarContent, selected: boolean) {
+    if (selected) this.selectedFields.add(key);
+    else this.selectedFields.delete(key);
+  }
   restore() {
-    if (!this.local) return;
-    this.form.setValue(this.local); this.form.markAsDirty(); this.local = undefined; this.error = '';
+    if (this.busy || this.serverChanged || !this.local || !this.selectedFields.size) return;
+    for (const key of this.selectedFields) this.form.controls[key].setValue(this.local[key]);
+    this.form.markAsDirty();
+    this.discardLocal();
+    this.error = '';
+  }
+  discardLocal() {
+    this.local = undefined;
+    this.selectedFields.clear();
   }
   submit(action: 'save' | 'generate' | 'approve') {
-    if (this.busy || !this.draft || this.draft.approvedAt || this.locked) return;
+    if (this.busy || this.serverChanged || !this.draft || this.draft.approvedAt) return;
     if (action === 'save') {
       this.form.markAllAsTouched();
       if (this.form.invalid) { this.error = 'Preencha os quatro campos para salvar o rascunho.'; focusInvalid(this.host.nativeElement); return; }
@@ -83,7 +123,8 @@ export class SbarComponent implements OnChanges, OnDestroy {
       error: error => {
         this.busy = false;
         if (error.status === 409) {
-          if (action === 'save') this.local = content;
+          this.serverChanged = true;
+          if (action === 'save') this.keepLocal(content);
           this.notice = 'Outra sessão alterou o SBAR. Confira a versão atual.';
           this.load();
         } else {

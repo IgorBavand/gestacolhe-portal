@@ -4,6 +4,7 @@ import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angula
 import { Router, RouterModule } from '@angular/router';
 import { catchError, concat, map, merge, of, Subject, Subscription, switchMap, timer } from 'rxjs';
 import { Encounter, isoDate, Patient } from '../../core/models';
+import { Confirmation } from '../../core/confirmation';
 import { Portal, message } from '../../core/session';
 import { applyFieldErrors, focusInvalid } from '../../shared/validation';
 import { IconComponent } from '../../shared/icon';
@@ -23,13 +24,15 @@ export class PatientsComponent implements OnInit, OnDestroy {
   offset = 0;
   readonly limit = 20;
   creating = false;
+  editing: Patient | null = null;
+  confirming = false;
   busy = false;
   opening = !!history.state?.opening;
   selected: Patient | null = null;
   private refresh = new Subject<void>();
   private tasks = new Subscription();
 
-  constructor(public portal: Portal, private router: Router, private host: ElementRef<HTMLElement>) {}
+  constructor(public portal: Portal, private router: Router, private host: ElementRef<HTMLElement>, private confirmation: Confirmation) {}
   ngOnInit() {
     this.tasks.add(merge(of(false), this.refresh.pipe(map(() => false)), this.search.valueChanges.pipe(map(() => {
       this.offset = 0;
@@ -43,8 +46,41 @@ export class PatientsComponent implements OnInit, OnDestroy {
   }
   ngOnDestroy() { this.tasks.unsubscribe(); }
   page(offset: number) { this.offset = offset; this.refresh.next(); }
-  choose(patient: Patient) { this.selected = patient; this.actionError = ''; }
-  create() {
+  canLeave() { return !this.busy && (!this.form.dirty || this.confirmation.discard()); }
+  choose(patient: Patient) {
+    if (this.busy) return;
+    this.selected = patient; this.actionError = ''; this.confirming = false;
+    this.focus('selected-patient');
+  }
+  private focus(id: string) {
+    requestAnimationFrame(() => this.host.nativeElement.querySelector<HTMLElement>('#' + id)?.focus());
+  }
+  switchPatient() {
+    this.selected = null; this.confirming = false; this.focus('patient-search');
+  }
+  edit() {
+    if (!this.selected) return;
+    this.editing = this.selected;
+    this.form.reset({ fullName: this.selected.fullName, birthDate: this.selected.birthDate.split('-').reverse().join('/') });
+    this.creating = true;
+    this.actionError = '';
+    this.focus('patient-form-title');
+  }
+  startCreate() {
+    this.creating = true;
+    this.editing = null;
+    this.form.reset();
+    this.actionError = '';
+    this.focus('patient-form-title');
+  }
+  async cancelForm() {
+    if (this.form.dirty && !await this.confirmation.discard()) return;
+    this.creating = false; this.editing = null; this.actionError = '';
+    this.form.reset();
+    this.focus(this.selected ? 'selected-patient' : 'patient-search');
+  }
+  confirmOpen() { this.confirming = true; this.actionError = ''; this.focus('selected-patient'); }
+  save() {
     this.form.markAllAsTouched();
     const { fullName, birthDate } = this.form.getRawValue();
     if (this.form.invalid || !fullName.trim() || this.busy) {
@@ -54,10 +90,12 @@ export class PatientsComponent implements OnInit, OnDestroy {
     }
     this.busy = true;
     this.actionError = '';
-    this.tasks.add(this.portal.records<Patient>('POST', '/patients', { fullName: fullName.trim(), birthDate: isoDate(birthDate) }).subscribe({
+    const editing = this.editing;
+    this.tasks.add(this.portal.records<Patient>(editing ? 'PUT' : 'POST', '/patients' + (editing ? '/' + encodeURIComponent(editing.id) : ''),
+      { fullName: fullName.trim(), birthDate: isoDate(birthDate) }).subscribe({
       next: patient => {
-        this.busy = false; this.creating = false; this.choose(patient); this.form.reset();
-        this.portal.notice = 'Paciente cadastrada.'; this.refresh.next();
+        this.busy = false; this.creating = false; this.editing = null; this.form.reset(); this.choose(patient);
+        this.portal.notice = editing ? 'Cadastro atualizado.' : 'Paciente cadastrada.'; this.refresh.next();
       },
       error: error => {
         this.busy = false; this.actionError = message(error);
@@ -66,11 +104,11 @@ export class PatientsComponent implements OnInit, OnDestroy {
     }));
   }
   open() {
-    if (!this.selected || this.busy) return;
+    if (!this.selected || !this.confirming || this.busy) return;
     this.busy = true;
     this.actionError = '';
     this.tasks.add(this.portal.records<Encounter>('POST', '/encounters', { patientId: this.selected.id }).subscribe({
-      next: () => { this.portal.notice = 'Atendimento aberto e adicionado à fila.'; void this.router.navigateByUrl('/fila'); },
+      next: () => { this.busy = false; this.portal.queueFilter = { status: 'WAITING', offset: 0 }; this.portal.notice = 'Atendimento aberto e adicionado à fila.'; void this.router.navigateByUrl('/fila'); },
       error: error => { this.busy = false; this.actionError = message(error); }
     }));
   }

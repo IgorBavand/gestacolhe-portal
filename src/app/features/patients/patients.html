@@ -2,7 +2,7 @@
   <div><p class="breadcrumb"><app-icon name="users"/>Pacientes</p><h1>{{opening ? 'Abrir atendimento' : 'Pacientes'}}</h1><p>Confirme o nome e a data de nascimento antes de selecionar a paciente.</p></div>
 </div>
 <section class="panel stack" *ngIf="!creating">
-  <label class="search-field">Buscar pelo nome <input type="search" [formControl]="search" placeholder="Digite o nome da paciente"></label>
+  <label class="search-field">Buscar pelo nome <input id="patient-search" type="search" [formControl]="search" placeholder="Digite o nome da paciente"></label>
   <p *ngIf="loading" role="status">Buscando pacientes…</p>
   <p class="error" *ngIf="error" role="alert">{{error}} <button (click)="page(offset)">Tentar novamente</button></p>
   <p *ngIf="!loading && !error && !rows.length">{{search.value.trim() ? 'Nenhuma paciente encontrada para esta busca.' : 'Nenhuma paciente cadastrada nesta página.'}}</p>
@@ -13,21 +13,27 @@
     </div>
   </div>
   <div class="inline" *ngIf="offset || rows.length === limit"><button [disabled]="!offset || loading" (click)="page(offset - limit)">Anterior</button><button [disabled]="rows.length < limit || loading" (click)="page(offset + limit)">Próxima</button></div>
-  <div><button (click)="creating = true; actionError = ''"><app-icon name="plus"/>Cadastrar paciente</button></div>
+  <div><button (click)="startCreate()"><app-icon name="plus"/>Cadastrar paciente</button></div>
 </section>
 <section class="panel stack" *ngIf="selected && !creating" aria-labelledby="selected-patient">
-  <h2 id="selected-patient">{{selected.fullName}}</h2>
+  <h2 id="selected-patient" tabindex="-1">{{confirming ? 'Confirmar abertura' : 'Paciente selecionada'}}</h2>
+  <strong>{{selected.fullName}}</strong>
   <p>Nascimento {{selected.birthDate | date:'dd/MM/yyyy':'UTC'}}</p>
   <p class="error" *ngIf="actionError" role="alert">{{actionError}}</p>
-  <div class="inline"><button class="primary" [disabled]="busy" (click)="open()"><app-icon name="plus"/>Abrir atendimento</button><button [disabled]="busy" (click)="selected = null">Cancelar seleção</button></div>
+  <div class="inline">
+    <button *ngIf="!confirming" class="primary" (click)="confirmOpen()"><app-icon name="plus"/>Abrir atendimento</button>
+    <button *ngIf="confirming" class="primary" [disabled]="busy" (click)="open()"><app-icon name="check"/>Confirmar abertura</button>
+    <button [disabled]="busy" (click)="edit()">Editar cadastro</button>
+    <button [disabled]="busy" (click)="switchPatient()">Trocar paciente</button>
+  </div>
 </section>
-<form class="panel stack" *ngIf="creating" [formGroup]="form" (ngSubmit)="create()">
-  <h2>Cadastrar paciente</h2>
+<form class="panel stack" *ngIf="creating" [formGroup]="form" (ngSubmit)="save()">
+  <h2 id="patient-form-title" tabindex="-1">{{editing ? 'Editar cadastro' : 'Cadastrar paciente'}}</h2>
   <p class="error" *ngIf="form.invalid && form.touched" role="alert">Confira os campos destacados.</p>
-  <label>Nome completo <input formControlName="fullName" maxlength="150" [attr.aria-invalid]="form.controls.fullName.touched && form.controls.fullName.invalid">
-    <small *ngIf="form.controls.fullName.touched && form.controls.fullName.invalid">Informe o nome completo.</small></label>
-  <label>Data de nascimento <input formControlName="birthDate" placeholder="dd/mm/aaaa" maxlength="10" [attr.aria-invalid]="form.controls.birthDate.touched && form.controls.birthDate.invalid">
-    <small *ngIf="form.controls.birthDate.touched && form.controls.birthDate.invalid">Informe uma data válida no formato dd/mm/aaaa.</small></label>
+  <label>Nome completo <input formControlName="fullName" maxlength="150" [attr.aria-describedby]="form.controls.fullName.touched && form.controls.fullName.invalid ? 'patient-name-error' : null" [attr.aria-invalid]="form.controls.fullName.touched && form.controls.fullName.invalid">
+    <small id="patient-name-error" *ngIf="form.controls.fullName.touched && form.controls.fullName.invalid">Informe o nome completo.</small></label>
+  <label>Data de nascimento <input formControlName="birthDate" placeholder="dd/mm/aaaa" maxlength="10" [attr.aria-describedby]="form.controls.birthDate.touched && form.controls.birthDate.invalid ? 'patient-birth-error' : null" [attr.aria-invalid]="form.controls.birthDate.touched && form.controls.birthDate.invalid">
+    <small id="patient-birth-error" *ngIf="form.controls.birthDate.touched && form.controls.birthDate.invalid">Informe uma data válida no formato dd/mm/aaaa.</small></label>
   <p class="error" *ngIf="actionError" role="alert">{{actionError}}</p>
-  <div class="inline"><button class="primary" [disabled]="busy">Salvar cadastro</button><button type="button" [disabled]="busy" (click)="creating = false; actionError = ''">Voltar à busca</button></div>
+  <div class="inline"><button class="primary" [disabled]="busy">Salvar cadastro</button><button type="button" [disabled]="busy" (click)="cancelForm()">Cancelar</button></div>
 </form>

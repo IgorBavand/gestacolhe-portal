@@ -1,8 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnDestroy, OnInit } from '@angular/core';
-import { RouterModule } from '@angular/router';
+import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { ActivatedRoute, RouterModule } from '@angular/router';
 import { interval, Subscription } from 'rxjs';
 import { Assessment, Details, Encounter, Patient, statuses } from '../../core/models';
+import { Confirmation } from '../../core/confirmation';
 import { message, Portal } from '../../core/session';
 import { IconComponent } from '../../shared/icon';
 import { PrenatalComponent } from '../patients/prenatal';
@@ -15,8 +16,15 @@ import { TriageComponent } from '../triage/triage';
   templateUrl: './encounter.html'
 })
 export class EncounterComponent implements OnInit, OnDestroy {
-  encounter = this.portal.selectedEncounter!;
-  path = '/encounters/' + encodeURIComponent(this.encounter.id);
+  @ViewChild(SbarComponent) sbar?: SbarComponent;
+  @ViewChild(TriageComponent) triage?: TriageComponent;
+  encounter?: Encounter;
+  path = '/encounters/' + encodeURIComponent(this.route.snapshot.paramMap.get('encounterId')!);
+  triageVisited = false;
+  hasNews = false;
+  private latestVersion?: number;
+  private patientRequestStarted = false;
+  private patientLoadError = '';
   patient?: Patient;
   assessments: Assessment[] = [];
   active?: Assessment;
@@ -34,43 +42,103 @@ export class EncounterComponent implements OnInit, OnDestroy {
   readonly limit = 20;
   private tasks = new Subscription();
   private refresh?: Subscription;
-  constructor(public portal: Portal) {}
+  constructor(public portal: Portal, private route: ActivatedRoute, private confirmation: Confirmation,
+    private host: ElementRef<HTMLElement>) {}
 
-  get mine() { return this.encounter.assignedTo === this.portal.session?.professional.id; }
-  get canAssess() { return this.mine && ['IN_TRIAGE', 'TRIAGED'].includes(this.encounter.status); }
+  get mine() { return !!this.encounter?.assignedTo && this.encounter.assignedTo === this.portal.session?.professional.id; }
+  get canAssess() { return this.mine && ['IN_TRIAGE', 'TRIAGED'].includes(this.encounter!.status); }
   get draftPath() { return this.path + '/triages/' + encodeURIComponent(this.active!.id) + '/sbar'; }
   ngOnInit() {
     this.load();
-    this.tasks.add(this.portal.records<Patient>('GET', '/patients/' + encodeURIComponent(this.encounter.patientId)).subscribe({
-      next: patient => this.patient = patient, error: error => this.error = message(error)
+    this.tasks.add(interval(15000).subscribe(() => {
+      if (!this.busy) this.load(this.offset, true);
+      this.sbar?.checkForUpdates();
     }));
-    this.tasks.add(interval(15000).subscribe(() => { if (!this.busy) this.load(); }));
   }
+  show(panel: string) {
+    this.panel = panel;
+    if (panel === 'sbar') this.sbarVisited = true;
+    if (panel === 'triage') this.triageVisited = true;
+  }
+  @HostListener('window:beforeunload', ['$event'])
+  protectReload(event: BeforeUnloadEvent) {
+    if (this.portal.session && (this.busy || this.triage?.busy || this.triage?.attempt || this.triage?.form.dirty || this.sbar?.busy || this.sbar?.hasEdits)) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  }
+  async canLeave() {
+    if (this.busy || this.triage?.busy || this.sbar?.busy || this.triage?.attempt) {
+      this.show(this.triage?.busy || this.triage?.attempt ? 'triage' : this.sbar?.busy ? 'sbar' : this.panel);
+      this.error = this.triage?.attempt
+        ? 'Confirme o registro da triagem antes de sair do atendimento.'
+        : 'Conclua a operação em andamento antes de sair do atendimento.';
+      return false;
+    }
+    if (this.triage?.form.dirty || this.sbar?.hasEdits) return this.confirmation.discard();
+    return true;
+  }
+  async chooseAssessment(item: Assessment) {
+    if (item.id === this.active?.id || this.sbar?.busy) return;
+    if (this.sbar?.hasEdits && !await this.confirmation.discard()) return;
+    this.active = item;
+    this.savedAssessment = undefined;
+  }
+  reviewNews() { this.load(0); }
+  trackAssessment(_index: number, assessment: Assessment) { return assessment.id; }
+
   ngOnDestroy() { this.refresh?.unsubscribe(); this.tasks.unsubscribe(); }
-  load(offset = this.offset) {
+  load(offset = this.offset, automatic = false) {
+    if (automatic && this.refresh && !this.refresh.closed) return;
     this.refresh?.unsubscribe();
     this.refresh = this.portal.records<Details>('GET', this.path + '?limit=' + this.limit + '&offset=' + offset).subscribe({
       next: data => {
         this.loaded = true; this.loadError = ''; this.offset = offset;
-        if (this.encounter.status === 'WAITING' && data.encounter.assignedTo && data.encounter.assignedTo !== this.portal.session?.professional.id) {
+        if (automatic && this.latestVersion !== undefined && this.latestVersion !== data.encounter.version) this.hasNews = true;
+        if (!automatic && offset === 0) this.hasNews = false;
+        this.latestVersion = data.encounter.version;
+        if (this.encounter?.status === 'WAITING' && data.encounter.assignedTo && data.encounter.assignedTo !== this.portal.session?.professional.id) {
           this.notice = 'Outra pessoa assumiu este atendimento.';
         }
         this.encounter = data.encounter;
         this.assessments = data.triages;
-        if (!this.active || !data.triages.some(item => item.id === this.active?.id)) this.active = data.triages[0];
+        if (!this.active) this.active = data.triages[0];
+        if (!this.patientRequestStarted) {
+          this.patientRequestStarted = true;
+          this.tasks.add(this.portal.records<Patient>('GET', '/patients/' + encodeURIComponent(data.encounter.patientId)).subscribe({
+            next: patient => { if (!this.encounter) { this.patientRequestStarted = false; return; } this.patient = patient; if (this.error === this.patientLoadError) this.error = ''; },
+            error: error => { this.patientRequestStarted = false; this.patientLoadError = message(error); this.error = this.patientLoadError; }
+          }));
+        }
       },
-      error: error => this.loadError = message(error)
+      error: error => {
+        this.loadError = message(error);
+        if (error.status === 403 || error.status === 404) {
+          this.encounter = undefined;
+          this.patient = undefined;
+          this.active = undefined;
+          this.savedAssessment = undefined;
+          this.assessments = [];
+          this.assessmentCycles.clear();
+          this.cycle = '';
+          this.loaded = false;
+        }
+      }
     });
   }
-  action(action: 'claim' | 'close') {
-    if (!this.loaded || this.busy) return;
+  async action(action: 'claim' | 'close') {
+    if (!this.loaded || this.busy || this.triage?.busy || this.triage?.attempt || this.sbar?.busy) return;
+    if (action === 'close' && this.triage?.form.dirty) {
+      if (!await this.confirmation.discard()) return;
+      this.triage.discardEdits();
+    }
     this.refresh?.unsubscribe();
     this.busy = true; this.error = ''; this.notice = '';
     this.tasks.add(this.portal.records<Encounter>('POST', this.path + '/' + action).subscribe({
       next: updated => {
-        this.encounter = updated; this.busy = false;
+        this.encounter = updated; this.latestVersion = updated.version; this.busy = false;
         this.notice = action === 'claim' ? 'Atendimento assumido.' : 'Atendimento encerrado.';
-        this.panel = action === 'claim' ? 'triage' : 'overview';
+        this.show(action === 'claim' ? 'triage' : 'overview');
         this.load();
       },
       error: error => { this.busy = false; this.error = message(error); if (error.status === 409) this.load(); }
@@ -86,12 +154,15 @@ export class EncounterComponent implements OnInit, OnDestroy {
       this.cycle = cycle;
       this.assessmentCycles.set(assessment.id, cycle);
     }
-    this.active = assessment;
+    if (!this.sbar?.hasEdits && !this.sbar?.busy) this.active = assessment;
     this.offset = 0;
-    this.encounter = { ...this.encounter, status: 'TRIAGED' };
+    if (this.encounter) this.encounter = { ...this.encounter, status: 'TRIAGED' };
     this.assessments = [assessment, ...this.assessments.filter(item => item.id !== assessment.id)];
-    this.notice = 'Triagem registrada.';
+    this.savedAssessment = assessment;
+    this.notice = '';
     this.panel = 'assessments';
     this.load();
+    requestAnimationFrame(() => this.host.nativeElement.querySelector<HTMLElement>('[data-saved-result] h2')?.focus());
   }
+  savedAssessment?: Assessment;
 }

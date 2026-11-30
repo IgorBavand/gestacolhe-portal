@@ -82,6 +82,7 @@ export class DemoApi {
         if (method === 'PUT') this.history.set(historyKey, { ...items, [operation]: body.status });
         return method === 'GET' ? { ...items } : undefined;
       }
+      if (method === 'PUT') Object.assign(patient, { fullName: body.fullName, birthDate: body.birthDate });
       return { ...patient };
     }
     if (resource !== 'encounters') this.fail(404);
@@ -100,16 +101,18 @@ export class DemoApi {
     if (!action) return { encounter: { ...encounter }, triages: triages.slice(offset, offset + limit) };
     if (action === 'claim') {
       if (encounter.status !== 'WAITING' && !(encounter.status === 'IN_TRIAGE' && encounter.assignedTo === this.actor.id)) this.fail(409);
-      Object.assign(encounter, { status: 'IN_TRIAGE', assignedTo: this.actor.id });
+      Object.assign(encounter, { status: 'IN_TRIAGE', assignedTo: this.actor.id, version: encounter.version + 1 });
       return { ...encounter };
     }
-    if (encounter.assignedTo !== this.actor.id && method !== 'GET') this.fail(403);
     if (action === 'close') {
+      if (encounter.assignedTo !== this.actor.id) this.fail(403);
+      if (encounter.status === 'CLOSED') return { ...encounter };
       if (encounter.status !== 'TRIAGED') this.fail(409);
-      Object.assign(encounter, { status: 'CLOSED', closedAt: new Date().toISOString() });
+      Object.assign(encounter, { status: 'CLOSED', closedAt: new Date().toISOString(), version: encounter.version + 1 });
       return { ...encounter };
     }
     if (!record && key) {
+      if (encounter.assignedTo !== this.actor.id) this.fail(403);
       const attempt = this.attempts.get(id + key);
       if (attempt) return attempt;
       if (encounter.status !== 'IN_TRIAGE' && encounter.status !== 'TRIAGED') this.fail(409);
@@ -120,12 +123,13 @@ export class DemoApi {
       this.attempts.set(id + key, evaluation);
       this.drafts.set(evaluation.id, { version: 0, approvedAt: null, content: { ...blankDraft } });
       encounter.status = 'TRIAGED';
+      encounter.version++;
       return evaluation;
     }
     const draft = this.drafts.get(record);
     if (subresource !== 'sbar' || !draft || !triages.some(item => item.id === record)) this.fail(404);
     if (method === 'GET') return { ...draft };
-    if (draft.version !== body.version || draft.approvedAt || encounter.status === 'CLOSED') this.fail(409);
+    if (draft.version !== body.version || draft.approvedAt) this.fail(409);
     if (operation === 'generate') this.fail(503);
     if (operation === 'approve') draft.approvedAt = new Date().toISOString();
     if (method === 'PUT') draft.content = { situacao: body.content.situation, breveHistorico: body.content.background, avaliacao: body.content.assessment, recomendacao: body.content.recommendation };
@@ -135,9 +139,9 @@ export class DemoApi {
 
   private fixture(): Result {
     return {
-      classificacaoRisco: { cor: null, justificativa: 'Exemplo sintético de avaliação inconclusiva.', tempoAlvoMinutos: null, dadosClinicosAusentes: ['Sinais clínicos a confirmar'] },
+      classificacaoRisco: { cor: null, justificativa: 'Exemplo sintético de avaliação inconclusiva.', tempoAlvoMinutos: null, dadosClinicosAusentes: ['sinaisClinicos.PROLAPSO_CORDAO'], versaoProtocolo: 'demonstração' },
       sinaisAlerta: [], datacao: { dum: null, ultrassom: null, requerRevisao: false, diferencaDias: null },
-      statusProcessamentoIa: 'INDISPONIVEL', checklistPreNatal: []
+      statusProcessamentoIa: 'INDISPONIVEL', checklistPreNatal: [], avisoClinico: 'Exemplo sintético para demonstração.'
     };
   }
 }

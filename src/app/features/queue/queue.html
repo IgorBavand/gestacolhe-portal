@@ -16,11 +16,20 @@
   <div *ngIf="rows.length" class="queue-table">
     <div class="table-header" aria-hidden="true"><span>Paciente</span><span>Abertura</span><span>{{status === 'WAITING' ? 'Tempo de espera' : 'Desde a abertura'}}</span><span>Estado</span><span></span></div>
     <article class="queue-row" *ngFor="let row of rows; trackBy: track" (appVisible)="loadName(row.patientId)">
-      <div class="person"><span class="avatar" aria-hidden="true">{{names.get(row.patientId)?.slice(0,1) || '—'}}</span><strong>{{names.get(row.patientId) || 'Paciente · ' + row.patientId.slice(0,8)}}</strong></div>
-      <span><span class="mobile-label">Abertura</span>{{row.openedAt | date:'HH:mm'}}</span>
+      <div class="person">
+        <span class="avatar" aria-hidden="true">{{names.get(row.patientId)?.name?.slice(0,1) || '—'}}</span>
+        <div>
+          <strong>{{names.get(row.patientId)?.name || 'Paciente · ' + row.patientId.slice(0,8)}}</strong>
+          <small *ngIf="names.get(row.patientId)?.loading">Carregando nome…</small>
+          <small *ngIf="names.get(row.patientId)?.failed">Nome indisponível</small>
+          <button *ngIf="names.get(row.patientId)?.failed" (click)="loadName(row.patientId, true)"
+            [attr.aria-label]="'Buscar novamente o nome da paciente ' + row.patientId.slice(0,8)">Buscar nome</button>
+        </div>
+      </div>
+      <span><span class="mobile-label">Abertura</span>{{row.openedAt | date:openingFormat(row.openedAt)}}</span>
       <span class="elapsed"><span class="mobile-label">{{status === 'WAITING' ? 'Tempo de espera' : 'Desde a abertura'}}</span><app-icon name="clock"/>{{wait(row)}}</span>
       <span class="badge" [attr.data-status]="row.status"><span class="status-dot"></span>{{labels[row.status]}}</span>
-      <button *ngIf="portal.clinician" class="row-action" [attr.aria-label]="(row.status === 'WAITING' ? 'Ver e assumir' : 'Ver atendimento') + ' de ' + (names.get(row.patientId) || 'paciente')" (click)="portal.openDetails(row)">{{row.status === 'WAITING' ? 'Ver e assumir' : 'Ver atendimento'}}<app-icon name="chevron"/></button>
+      <button *ngIf="portal.clinician" class="row-action" [attr.aria-label]="(row.status === 'WAITING' ? 'Ver e assumir' : 'Ver atendimento') + ' de ' + (names.get(row.patientId)?.name || 'paciente ' + row.patientId.slice(0,8))" (click)="portal.openDetails(row)">{{row.status === 'WAITING' ? 'Ver e assumir' : 'Ver atendimento'}}<app-icon name="chevron"/></button>
     </article>
   </div>
   <div class="board-footer">

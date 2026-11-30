@@ -1,10 +1,12 @@
 <form class="panel stack" [formGroup]="form" (ngSubmit)="submit()">
-  <h2>Registrar triagem</h2>
-  <p *ngIf="error && form.invalid" class="error" role="alert">{{error}}</p>
-  <fieldset [disabled]="busy || !!attempt">
+  <h2>{{reassessment ? 'Registrar reavaliação' : 'Registrar triagem'}}</h2>
+  <p *ngIf="reassessment" class="notice">A confirmação do envio anterior está pendente. Este envio será uma nova avaliação.</p>
+  <p *ngIf="attempt" class="notice">Confirme o registro para recuperar a avaliação caso ela já tenha sido gravada.</p>
+  <p *ngIf="error && (form.invalid || missingDecisionReason)" class="error" role="alert">{{error}}</p>
+  <fieldset [disabled]="busy || !!attempt || !canRegister">
     <legend>Queixa e contexto</legend>
     <div class="stack">
-      <label>Queixa principal <textarea formControlName="complaint" maxlength="500" [attr.aria-invalid]="invalid('complaint')"></textarea><small>{{invalid('complaint') ? 'Informe a queixa principal.' : 'Registre apenas as informações clínicas necessárias.'}}</small></label>
+      <label>Queixa principal <textarea formControlName="complaint" maxlength="500" aria-describedby="triage-complaint-help" [attr.aria-invalid]="invalid('complaint')"></textarea><small id="triage-complaint-help">{{invalid('complaint') ? 'Informe a queixa principal.' : 'Registre apenas as informações clínicas necessárias.'}}</small></label>
       <label>Observações <textarea formControlName="notes" maxlength="1000" [attr.aria-invalid]="invalid('notes')"></textarea><small *ngIf="invalid('notes')">Confira as observações.</small></label>
       <div class="form-grid">
         <label>Tipo de demanda <select formControlName="type"><option value="">Desconhecido</option><option value="ADMINISTRATIVA">Administrativa</option><option value="ROTINA_SEM_QUEIXA_AGUDA">Rotina sem queixa aguda</option><option value="QUEIXA_LEVE_ESTAVEL">Queixa leve estável</option><option value="OUTRA">Outra</option></select></label>
@@ -12,15 +14,15 @@
       </div>
     </div>
   </fieldset>
-  <fieldset [disabled]="busy || !!attempt">
+  <fieldset [disabled]="busy || !!attempt || !canRegister">
     <legend>Sinais vitais</legend>
-    <div class="form-grid"><label *ngFor="let field of measures">{{field.label}} <input [attr.inputmode]="field.key === 'temperature' ? 'decimal' : 'numeric'" [formControlName]="field.key" [id]="field.key" [attr.aria-invalid]="invalid(field.key)"><small *ngIf="invalid(field.key)">Informe uma medida válida.</small></label></div>
+    <div class="form-grid"><label *ngFor="let field of measures">{{field.label}} <input [attr.inputmode]="field.key === 'temperature' ? 'decimal' : 'numeric'" [formControlName]="field.key" [id]="field.key" [attr.aria-describedby]="invalid(field.key) ? field.key + '-error' : null" [attr.aria-invalid]="invalid(field.key)"><small [id]="field.key + '-error'" *ngIf="invalid(field.key)">Informe uma medida válida.</small></label></div>
   </fieldset>
-  <fieldset [disabled]="busy || !!attempt" formGroupName="clinicalSigns">
+  <fieldset [disabled]="busy || !!attempt || !canRegister" formGroupName="clinicalSigns">
     <legend>Sinais estruturados</legend>
     <div class="form-grid"><label *ngFor="let sign of signs">{{sign[1]}}<select [formControlName]="sign[0]"><option value="DESCONHECIDO">Desconhecido</option><option value="PRESENTE">Presente</option><option value="AUSENTE">Ausente</option></select></label></div>
   </fieldset>
-  <fieldset [disabled]="busy || !!attempt">
+  <fieldset [disabled]="busy || !!attempt || !canRegister">
     <legend>Datação gestacional</legend>
     <div class="form-grid">
       <label>DUM <input formControlName="lmp" placeholder="dd/mm/aaaa" maxlength="10" [attr.aria-invalid]="invalid('lmp')"><small *ngIf="invalid('lmp')">Informe uma data válida.</small></label>
@@ -33,20 +35,21 @@
     </div></fieldset>
   </fieldset>
   <ng-container *ngIf="preview">
-    <p>A avaliação será recalculada no registro definitivo. A prévia usa os dados clínicos preenchidos.</p>
+    <p *ngIf="previewStale" class="notice">Prévia desatualizada. Confira a classificação novamente após as alterações.</p>
+    <p>A avaliação será recalculada no registro definitivo, que também consulta o histórico da gestação informada.</p>
     <app-result [result]="preview"/>
   </ng-container>
-  <fieldset [disabled]="busy || !!attempt">
+  <fieldset [disabled]="busy || !!attempt || !canRegister">
     <legend>Decisão profissional</legend>
     <div class="form-grid">
       <label>Classificação profissional <select formControlName="decision"><option value="">Sem decisão registrada</option><option *ngFor="let risk of risks" [value]="risk[0]">{{risk[1]}}</option></select></label>
-      <label>Justificativa de divergência <textarea formControlName="reason" maxlength="500" [attr.aria-invalid]="invalid('reason')"></textarea><small *ngIf="invalid('reason')">Confira a justificativa.</small></label>
+      <label>Justificativa de divergência <textarea formControlName="reason" id="triage-decision-reason" maxlength="500" [attr.aria-describedby]="divergentDecision || invalid('reason') ? 'triage-decision-help' : null" [attr.aria-invalid]="invalid('reason') || missingDecisionReason"></textarea><small id="triage-decision-help" *ngIf="divergentDecision || invalid('reason')">Justifique a diferença em relação à classificação sugerida.</small></label>
     </div>
   </fieldset>
   <div class="inline">
-    <button type="submit" class="primary" [disabled]="busy">{{busy ? 'Aguarde…' : attempt ? 'Tentar novamente' : 'Registrar triagem'}}</button>
-    <button type="button" [disabled]="busy" *ngIf="!attempt" (click)="submit(true)">Conferir classificação sugerida</button>
-    <button type="button" [disabled]="busy" *ngIf="attempt" (click)="attempt = undefined; error = ''">Corrigir dados para novo envio</button>
+    <button type="submit" class="primary" [disabled]="busy || (!attempt && !canRegister)">{{busy ? 'Aguarde…' : attempt ? 'Confirmar registro' : reassessment ? 'Registrar reavaliação' : 'Registrar triagem'}}</button>
+    <button type="button" [disabled]="busy || !canRegister" *ngIf="!attempt" (click)="submit(true)">Conferir classificação sugerida</button>
+    <button type="button" [disabled]="busy || !canRegister" *ngIf="attempt" (click)="startReassessment()">Iniciar reavaliação</button>
   </div>
-  <p *ngIf="error && form.valid" class="error" role="alert">{{error}}</p>
+  <p *ngIf="error && form.valid && !missingDecisionReason" class="error" role="alert">{{error}}</p>
 </form>

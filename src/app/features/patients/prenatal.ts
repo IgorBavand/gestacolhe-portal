@@ -11,22 +11,39 @@ import { message, Portal } from '../../core/session';
     <section class="panel stack">
       <h2>Pré-natal</h2>
       <form class="stack" (ngSubmit)="load()">
-        <label>UUID da gestação <input [formControl]="cycle" [attr.aria-invalid]="cycle.touched && cycle.invalid"><small>Informe o identificador da gestação para consultar o histórico.</small></label>
-        <div class="inline"><button class="primary" [disabled]="busy">Consultar histórico</button><button type="button" [disabled]="busy" (click)="newCycle()">Criar identificador de gestação</button></div>
+        <label>Identificador da gestação <input [formControl]="cycle" aria-describedby="cycle-help" [attr.aria-invalid]="cycle.touched && cycle.invalid">
+          <small id="cycle-help">Use o UUID já informado pela equipe para consultar o histórico desta gestação.</small>
+        </label>
+        <div><button class="primary" [disabled]="busy">Consultar histórico</button></div>
       </form>
       <p *ngIf="error" class="error" role="alert">{{error}}</p>
       <p *ngIf="notice" class="notice" role="status">{{notice}}</p>
       <p *ngIf="busy" role="status">Aguarde…</p>
       <ng-container *ngIf="activeCycle && activeCycle === cycle.value">
-        <div *ngFor="let group of groups" class="prenatal-group">
-          <h3>{{labels[group]}}</h3>
-          <ul *ngIf="groupItems(group).length; else noItems"><li *ngFor="let item of groupItems(group)">{{item.name}}</li></ul>
-          <ng-template #noItems><p>Nenhum item nesta situação.</p></ng-template>
-        </div>
+        <details>
+          <summary>Gestação consultada</summary>
+          <p class="preserve-text">{{activeCycle}}</p>
+          <button (click)="copyCycle()">Copiar identificador</button>
+        </details>
+        <p *ngIf="!result">A avaliação selecionada não tem vínculo conhecido com esta gestação. Veja o histórico informado abaixo.</p>
+        <p *ngIf="!items.length">Nenhum item de histórico encontrado para este identificador.</p>
+        <article *ngFor="let item of items" class="prenatal-group stack">
+          <div><h3>{{item.name || 'Item do histórico'}}</h3><small>Código {{item.id}}</small></div>
+          <div class="form-grid">
+            <div><strong>Indicação nesta avaliação</strong><p>{{item.indication ? labels[item.indication] : result ? 'Fora do checklist desta avaliação' : 'Vínculo com avaliação desconhecido'}}</p></div>
+            <div><strong>Histórico informado</strong><p>{{item.saved ? labels[item.saved] : 'Sem registro de realização'}}</p></div>
+          </div>
+        </article>
         <form class="stack" [formGroup]="form" (ngSubmit)="save()">
-          <h3>Atualizar item do histórico</h3>
-          <label>Código do item <input formControlName="item" maxlength="80" list="prenatal-items"><datalist id="prenatal-items"><option *ngFor="let item of items" [value]="item.id">{{item.name}}</option></datalist></label>
-          <label>Situação <select formControlName="status"><option value="DESCONHECIDO">Histórico desconhecido</option><option value="REALIZADO">Realizado informado</option><option value="NAO_REALIZADO">Pendência confirmada</option></select></label>
+          <h3>Atualizar histórico informado</h3>
+          <label *ngIf="items.length && !manualItem; else manual">Item
+            <select formControlName="item"><option value="">Selecione pelo nome</option>
+              <option *ngFor="let item of items" [value]="item.id">{{item.name || 'Item do histórico'}} ({{item.id}})</option>
+            </select>
+          </label>
+          <ng-template #manual><label>Código do item <input formControlName="item" maxlength="80"></label></ng-template>
+          <div *ngIf="items.length"><button type="button" (click)="manualItem = !manualItem; form.controls.item.reset()">{{manualItem ? 'Selecionar item da lista' : 'Informar outro código'}}</button></div>
+          <label>Situação <select formControlName="status"><option value="DESCONHECIDO">Histórico desconhecido</option><option value="REALIZADO">Realizado informado</option><option value="NAO_REALIZADO">Não realizado informado</option></select></label>
           <div><button [disabled]="busy || form.invalid">Salvar situação</button></div>
         </form>
       </ng-container>
@@ -46,7 +63,7 @@ export class PrenatalComponent implements OnDestroy {
   activeCycle = '';
   history: Record<string, string> = {};
   labels = prenatalLabels;
-  groups = ['AVALIAR_INDICACAO', 'HISTORICO_DESCONHECIDO', 'REALIZADO_INFORMADO', 'PENDENTE_CONFIRMADO'];
+  manualItem = false;
   busy = false;
   notice = '';
   error = '';
@@ -57,17 +74,18 @@ export class PrenatalComponent implements OnDestroy {
   private path(cycle: string) { return '/patients/' + encodeURIComponent(this.patientId) + '/prenatal-cycles/' + cycle + '/items'; }
   get items() {
     const checklist = this.result?.checklistPreNatal || [];
-    const entries = new Map(checklist.map(item => [item.item.id, { id: item.item.id, name: item.item.nome, group: item.situacao }]));
-    for (const [id, saved] of Object.entries(this.history)) {
-      const item = entries.get(id);
-      const group = saved === 'REALIZADO' ? 'REALIZADO_INFORMADO' : item?.group === 'AVALIAR_INDICACAO' ? item.group :
-        saved === 'NAO_REALIZADO' ? 'PENDENTE_CONFIRMADO' : 'HISTORICO_DESCONHECIDO';
-      entries.set(id, { id, name: item?.name || id, group });
-    }
-    return [...entries.values()];
+    const indications = new Map(checklist.map(item => [item.item.id, item]));
+    const ids = new Set([...indications.keys(), ...Object.keys(this.history)]);
+    return [...ids].map(id => ({
+      id, name: indications.get(id)?.item.nome,
+      indication: indications.get(id)?.situacao,
+      saved: this.history[id]
+    }));
   }
-  groupItems(group: string) { return this.items.filter(item => item.group === group); }
-  newCycle() { this.cycle.setValue(crypto.randomUUID()); this.load(); }
+  async copyCycle() {
+    try { await navigator.clipboard.writeText(this.activeCycle); this.notice = 'Identificador copiado.'; }
+    catch { this.error = 'Selecione e copie o identificador exibido.'; }
+  }
   load() {
     if (this.busy) return;
     this.cycle.markAsTouched();
@@ -75,7 +93,8 @@ export class PrenatalComponent implements OnDestroy {
     const cycle = this.cycle.value;
     this.busy = true; this.error = '';
     this.task = this.portal.records<Record<string, string>>('GET', this.path(cycle)).subscribe({
-      next: history => { this.activeCycle = cycle; this.history = history; this.cycleSelected.emit(cycle); this.busy = false; },
+      next: history => { if (this.activeCycle !== cycle) { this.form.reset(); this.manualItem = false; }
+        this.activeCycle = cycle; this.history = history; this.cycleSelected.emit(cycle); this.busy = false; },
       error: error => { this.error = message(error); this.busy = false; }
     });
   }

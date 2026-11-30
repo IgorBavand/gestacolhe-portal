@@ -34,7 +34,7 @@ export class QueueComponent implements OnInit, OnDestroy {
   labels = statuses;
   status: Status = 'WAITING';
   rows: Encounter[] = [];
-  names = new Map<string, string>();
+  names = new Map<string, { loading: boolean; name?: string; failed?: boolean }>();
   updated: Date | null = null;
   now = Date.now();
   offset = 0;
@@ -46,6 +46,8 @@ export class QueueComponent implements OnInit, OnDestroy {
 
   constructor(public portal: Portal, private router: Router) {}
   ngOnInit() {
+    this.status = this.portal.queueFilter.status;
+    this.offset = this.portal.queueFilter.offset;
     this.load();
     this.lifetime.add(interval(30000).subscribe(() => this.load()));
   }
@@ -57,6 +59,7 @@ export class QueueComponent implements OnInit, OnDestroy {
   }
   page(offset: number) {
     this.offset = offset;
+    this.portal.queueFilter = { status: this.status, offset };
     this.rows = [];
     this.updated = null;
     this.load();
@@ -66,14 +69,23 @@ export class QueueComponent implements OnInit, OnDestroy {
     this.loading = true;
     this.refresh = this.portal.records<Encounter[]>('GET', `/encounters?status=${this.status}&limit=${this.limit}&offset=${this.offset}`).subscribe({
       next: rows => { this.rows = rows; this.now = Date.now(); this.updated = new Date(); this.loading = false; this.failed = ''; },
-      error: error => { this.loading = false; this.failed = message(error); }
+      error: error => {
+        this.loading = false; this.failed = message(error);
+        if (error.status === 403) { this.rows = []; this.names.clear(); this.updated = null; }
+      }
     });
   }
-  loadName(id: string) {
-    if (this.names.has(id)) return;
+  loadName(id: string, retry = false) {
+    const existing = this.names.get(id);
+    if (existing && (!retry || !existing.failed)) return;
+    this.names.set(id, { loading: true });
     this.lifetime.add(this.portal.records<Patient>('GET', '/patients/' + encodeURIComponent(id)).subscribe({
-      next: patient => this.names.set(id, patient.fullName), error: () => {}
+      next: patient => { if (this.names.has(id)) this.names.set(id, { loading: false, name: patient.fullName }); },
+      error: () => { if (this.names.has(id)) this.names.set(id, { loading: false, failed: true }); }
     }));
+  }
+  openingFormat(opened: string) {
+    return new Date(opened).toDateString() === new Date(this.now).toDateString() ? 'HH:mm' : 'dd/MM/yyyy, HH:mm';
   }
   wait(row: Encounter) {
     const end = row.closedAt ? Date.parse(row.closedAt) : this.now;

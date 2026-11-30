@@ -36,7 +36,13 @@ Em um realm recém-criado, selecione `gestacolhe` em **Realm settings → Themes
 
 Para trabalhar com dados sintéticos em memória, defina `"demo": true` e escolha um perfil na área **Demonstração**. O acesso institucional continua disponível pelo botão de login. A demonstração é reiniciada ao sair ou recarregar a página.
 
-A unidade e os registros abertos ficam em memória. Recarregar a página requer entrar novamente. O histórico pré-natal consulta uma gestação por UUID conhecido. Ao criar um identificador novo, anote-o no sistema institucional autorizado para consultas futuras.
+A unidade e os registros abertos ficam em memória. Recarregar uma rota de atendimento exige nova autenticação e retoma o mesmo atendimento quando a unidade e o perfil são autorizados. As rotas de atendimento contêm apenas os UUIDs da unidade e do atendimento. O frontend guarda o destino interno validado na transação OIDC até o retorno do provedor.
+
+### Histórico pré-natal e SBAR
+
+O histórico pré-natal exige o UUID conhecido da gestação. Uma avaliação só é associada ao histórico quando seu vínculo com a gestação foi registrado na sessão atual. A extensão prevista no backend é listar as gestações autorizadas por paciente e incluir `prenatalCycleId` em `SavedTriage`. Com esse contrato, o portal poderá oferecer seleção por gestação e recuperar o vínculo das avaliações já salvas.
+
+Para edição do SBAR após encerramento, a demonstração segue a política atual da API. Um profissional assistencial da unidade pode editar ou aprovar um rascunho pela versão vigente enquanto o SBAR aguarda aprovação. Uma política de bloqueio por encerramento precisa ser aplicada também pela API.
 
 ## Verificação
 

@@ -214,3 +214,16 @@ legend { padding: 0 .3rem; font-weight: 720; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) { @include dark-theme; }
 }
+
+dialog {
+  max-width: min(30rem, calc(100% - 2rem));
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+dialog::backdrop { background: #071110a6; }
+dialog p { margin: .65rem 0 1rem; }
+summary { min-height: 44px; align-content: center; cursor: pointer; font-weight: 650; }
+.preserve-text { overflow-wrap: anywhere; }

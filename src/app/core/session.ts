@@ -2,12 +2,13 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { firstValueFrom, Observable, tap, throwError } from 'rxjs';
-import { Encounter, Session, Unit } from './models';
+import { Encounter, Session, Status, Unit } from './models';
+import { encounterDestination, internalDestination } from './destination';
 import { DemoApi } from './demo';
 
 interface Oidc { clientId: string; authorizationEndpoint: string; tokenEndpoint: string; endSessionEndpoint?: string; scope?: string }
 interface Config { apiBase: string; oidc: Oidc | null; demo: boolean }
-interface LoginTransaction { state: string; verifier: string; startedAt: number }
+interface LoginTransaction { state: string; verifier: string; startedAt: number; destination?: string }
 const transactionKey = 'gestacolhe.oidc.transaction';
 const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 
@@ -16,11 +17,13 @@ export class Portal {
   config: Config | null = null;
   session: Session | null = null;
   unit: Unit | null = null;
-  selectedEncounter: Encounter | null = null;
+  queueFilter = { status: 'WAITING' as Status, offset: 0 };
+  private destination?: string;
   error = '';
   notice = '';
   expired = false;
   busy = false;
+  changingUnit = false;
   private token = '';
   private idToken = '';
   private demo: DemoApi | null = null;
@@ -56,6 +59,7 @@ export class Portal {
       }));
       this.token = response.access_token;
       this.idToken = response.id_token || '';
+      this.destination = internalDestination(transaction.destination);
       await this.loadSession();
     } catch (error) {
       this.token = '';
@@ -73,7 +77,7 @@ export class Portal {
       const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
       const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)));
       const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-      sessionStorage.setItem(transactionKey, JSON.stringify({ state, verifier, startedAt: Date.now() }));
+      sessionStorage.setItem(transactionKey, JSON.stringify({ state, verifier, startedAt: Date.now(), destination: this.destination }));
       const url = new URL(oidc.authorizationEndpoint);
       Object.entries({ client_id: oidc.clientId, redirect_uri: this.redirectUri, response_type: 'code',
         scope: oidc.scope || 'openid profile', state, code_challenge_method: 'S256', code_challenge: base64url(new Uint8Array(hash))
@@ -92,23 +96,45 @@ export class Portal {
   private async loadSession() {
     this.session = await firstValueFrom(this.request<Session>('GET', '/me'));
     this.error = '';
+    const target = this.destination && encounterDestination(this.destination);
+    if (target) {
+      const unit = this.session.units.find(item => item.id === target.unitId);
+      if (unit?.role === 'CLINICIAN') { await this.selectUnit(unit); return; }
+      this.destination = undefined;
+      this.notice = 'Seu perfil não tem acesso a este atendimento.';
+    }
     if (this.session.units.length === 1) await this.selectUnit(this.session.units[0]);
   }
 
-  async selectUnit(unit: Unit) {
-    this.clearContext();
-    this.unit = unit;
-    await this.router.navigateByUrl('/fila');
+  rememberDestination(url: string) {
+    const target = internalDestination(url);
+    if (target) this.destination = target;
   }
 
-  changeUnit() {
-    this.clearContext();
-    void this.router.navigateByUrl('/');
+  async selectUnit(unit: Unit) {
+    const destination = this.destination;
+    const target = destination && encounterDestination(destination);
+    const accessible = target ? target.unitId === unit.id && unit.role === 'CLINICIAN'
+      : destination !== '/equipe' || unit.role === 'ADMIN';
+    if (this.unit?.id !== unit.id) this.queueFilter = { status: 'WAITING', offset: 0 };
+    this.destination = undefined;
+    this.unit = unit;
+    await this.router.navigateByUrl(accessible && destination ? destination : '/fila');
+  }
+
+  async changeUnit() {
+    if (this.changingUnit) return;
+    this.changingUnit = true;
+    try {
+      if (await this.router.navigateByUrl('/')) this.clearContext();
+    } finally { this.changingUnit = false; }
   }
 
   logout(expired = false) {
     const endpoint = !expired && !this.demo && this.config?.oidc?.endSessionEndpoint;
     const idToken = this.idToken;
+    if (expired) this.rememberDestination(this.router.url);
+    else this.destination = undefined;
     this.clearContext();
     this.session = null;
     this.demo = null;
@@ -129,7 +155,7 @@ export class Portal {
 
   private clearContext() {
     this.unit = null;
-    this.selectedEncounter = null;
+    this.queueFilter = { status: 'WAITING', offset: 0 };
     this.notice = '';
   }
 
@@ -140,11 +166,12 @@ export class Portal {
     if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname.replace(/\/$/, '') + '/')) {
       return throwError(() => new Error('Destino da API inválido.'));
     }
+    const token = this.token;
     let headers = new HttpHeaders();
-    if (this.token) headers = headers.set('Authorization', 'Bearer ' + this.token);
+    if (token) headers = headers.set('Authorization', 'Bearer ' + token);
     if (key) headers = headers.set('Idempotency-Key', key);
     return this.http.request<T>(method, url.href, { body, headers }).pipe(
-      tap({ error: error => { if (error.status === 401) this.logout(true); } })
+      tap({ error: error => { if (error.status === 401 && token && token === this.token) this.logout(true); } })
     );
   }
 
@@ -155,8 +182,7 @@ export class Portal {
   }
 
   openDetails(encounter: Encounter) {
-    this.selectedEncounter = encounter;
-    void this.router.navigateByUrl('/atendimento');
+    void this.router.navigate(['/unidades', this.unit!.id, 'atendimentos', encounter.id]);
   }
 }
 type RoleChoice = 'ADMIN' | 'CLINICIAN';

@@ -3,20 +3,12 @@ import { Component, ElementRef, EventEmitter, Input, OnDestroy, Output } from '@
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import { Assessment, isoDate, Result, risks, uuidPattern } from '../../core/models';
+import { Confirmation } from '../../core/confirmation';
+import { measureLabels, signs } from './clinical-labels';
 import { message, Portal } from '../../core/session';
 import { applyFieldErrors, focusInvalid } from '../../shared/validation';
 import { ResultComponent } from './result';
 
-const signs = [
-  ['CONVULSAO_OU_ECLAMPSIA', 'Convulsão ou eclâmpsia'], ['INSTABILIDADE_HEMODINAMICA', 'Instabilidade hemodinâmica'],
-  ['HEMORRAGIA_GRAVE', 'Hemorragia grave'], ['PROLAPSO_CORDAO', 'Prolapso de cordão'],
-  ['BRADICARDIA_FETAL_GRAVE', 'Bradicardia fetal grave'], ['IMINENCIA_ECLAMPSIA', 'Iminência de eclâmpsia'],
-  ['CEFALEIA_INTENSA', 'Cefaleia intensa'], ['ALTERACOES_VISUAIS', 'Alterações visuais ou escotomas'],
-  ['DOR_EPIGASTRICA', 'Dor epigástrica'], ['SANGRAMENTO_MODERADO_OU_INTENSO', 'Sangramento moderado ou intenso'],
-  ['REDUCAO_MOVIMENTOS_FETAIS_RELEVANTE', 'Redução relevante de movimentos fetais'],
-  ['SUSPEITA_PERDA_LIQUIDO', 'Suspeita de perda de líquido amniótico'], ['TRABALHO_PARTO_ATIVO', 'Trabalho de parto ativo'],
-  ['FEBRE_RELEVANTE', 'Febre relevante no contexto clínico']
-];
 const text = () => new FormControl('', { nonNullable: true });
 function numeric(min: number, max: number, decimal = false) {
   return (control: AbstractControl) => {
@@ -35,10 +27,10 @@ const fieldNames: Record<string, string> = {
   ultrasoundAgeDays: 'days', igUltrassomDias: 'days', prenatalCycleId: 'cycle', decisionReason: 'reason'
 };
 const measures = [
-  { key: 'systolic', label: 'PA sistólica (mmHg)', validator: numeric(20, 300) },
-  { key: 'diastolic', label: 'PA diastólica (mmHg)', validator: numeric(10, 250) },
-  { key: 'heartRate', label: 'Frequência cardíaca (bpm)', validator: numeric(0, 300) },
-  { key: 'temperature', label: 'Temperatura (°C)', validator: numeric(20, 46, true) }
+  { key: 'systolic', label: measureLabels.systolic, validator: numeric(20, 300) },
+  { key: 'diastolic', label: measureLabels.diastolic, validator: numeric(10, 250) },
+  { key: 'heartRate', label: measureLabels.heartRate, validator: numeric(0, 300) },
+  { key: 'temperature', label: measureLabels.temperature, validator: numeric(20, 46, true) }
 ] as const;
 
 @Component({
@@ -48,6 +40,7 @@ const measures = [
 export class TriageComponent implements OnDestroy {
   @Input() path = '';
   @Input() cycle = '';
+  @Input() canRegister = false;
   @Output() saved = new EventEmitter<{ assessment: Assessment; cycle: string | null }>();
   signs = signs;
   measures = measures;
@@ -70,10 +63,34 @@ export class TriageComponent implements OnDestroy {
   busy = false;
   error = '';
   preview?: Result;
+  private previewValues?: string;
+  private uncertainEarlier = false;
+  private decisionChecked = false;
+
+  get previewStale() { return !!this.preview && this.previewValues !== this.previewValuesFor(this.payload()); }
+  get divergentDecision() {
+    const decision = this.form.controls.decision.value;
+    return !!(this.preview && !this.previewStale && decision && this.preview.classificacaoRisco.cor !== decision);
+  }
+  get missingDecisionReason() {
+    return this.decisionChecked && this.divergentDecision && !this.form.controls.reason.value.trim();
+  }
   private request?: Subscription;
   attempt?: { key: string; body: ReturnType<TriageComponent['payload']> };
-  constructor(private portal: Portal, private host: ElementRef<HTMLElement>) {}
-  ngOnChanges() { this.form.controls.cycle.setValue(this.cycle); }
+  constructor(private portal: Portal, private host: ElementRef<HTMLElement>, private confirmation: Confirmation) {}
+  ngOnChanges() {
+    if (!this.form.controls.cycle.dirty && !this.attempt && !this.busy) this.form.controls.cycle.setValue(this.cycle);
+  }
+  discardEdits() { this.form.reset({ cycle: this.cycle }); this.preview = undefined; this.error = ''; this.decisionChecked = false; }
+  async startReassessment() {
+    if (!this.attempt || this.busy || !this.canRegister) return;
+    if (await this.confirmation.ask('Iniciar reavaliação?',
+      'O envio anterior pode ter sido registrado. Uma reavaliação cria um novo registro. Confira o envio anterior sempre que possível.',
+      'Iniciar reavaliação', 'Voltar para confirmar registro')) {
+      this.attempt = undefined; this.uncertainEarlier = true; this.error = '';
+    }
+  }
+  get reassessment() { return this.uncertainEarlier; }
   ngOnDestroy() { this.request?.unsubscribe(); }
   invalid(key: string) { const control = this.form.get(key); return !!control?.invalid && control.touched; }
 
@@ -90,9 +107,14 @@ export class TriageComponent implements OnDestroy {
     };
   }
 
+  private previewValuesFor(body: ReturnType<TriageComponent['payload']>) {
+    return JSON.stringify([body.clinicalData, body.prenatalCycleId]);
+  }
+
   submit(preview = false) {
     if (this.busy) return;
-    if (this.attempt && !preview) { this.send(this.attempt); return; }
+    if (this.attempt && !preview) { this.send(this.attempt, true); return; }
+    if (!this.canRegister) return;
     this.form.markAllAsTouched();
     const body = this.payload();
     const ultrasound = [body.clinicalData.dataUltrassomIso, body.clinicalData.igUltrassomSemanas, body.clinicalData.igUltrassomDias];
@@ -106,10 +128,16 @@ export class TriageComponent implements OnDestroy {
       focusInvalid(this.host.nativeElement);
       return;
     }
+    if (!preview) this.decisionChecked = true;
+    if (!preview && this.missingDecisionReason) {
+      this.error = 'Justifique a diferença entre a decisão profissional e a classificação sugerida.';
+      this.host.nativeElement.querySelector<HTMLElement>('#triage-decision-reason')?.focus();
+      return;
+    }
     if (preview) {
       this.busy = true; this.error = '';
       this.request = this.portal.request<Result>('POST', '/obstetricia/triagem', body.clinicalData).subscribe({
-        next: value => { this.preview = value; this.busy = false; },
+        next: value => { this.preview = value; this.previewValues = this.previewValuesFor(body); this.busy = false; },
         error: error => { this.error = message(error); this.busy = false; this.showFieldErrors(error); }
       });
       return;
@@ -122,18 +150,18 @@ export class TriageComponent implements OnDestroy {
     focusInvalid(this.host.nativeElement);
   }
 
-  private send(attempt: NonNullable<TriageComponent['attempt']>) {
+  private send(attempt: NonNullable<TriageComponent['attempt']>, confirming = false) {
     this.busy = true;
     this.error = '';
     this.request = this.portal.records<Assessment>('POST', this.path + '/triages', attempt.body, attempt.key).subscribe({
       next: value => {
-        this.busy = false; this.attempt = undefined; this.preview = undefined;
+        this.busy = false; this.attempt = undefined; this.preview = undefined; this.uncertainEarlier = false; this.decisionChecked = false;
         this.form.reset({ cycle: attempt.body.prenatalCycleId || '' });
         this.saved.emit({ assessment: value, cycle: attempt.body.prenatalCycleId });
       },
       error: error => {
         this.busy = false;
-        const uncertain = error.status === 0 || error.status >= 500;
+        const uncertain = error.status === 0 || error.status >= 500 || (confirming && error.status !== 400);
         this.error = uncertain ? 'Não foi possível confirmar o registro. ' + message(error) : message(error);
         this.attempt = uncertain ? attempt : undefined;
         this.showFieldErrors(error);

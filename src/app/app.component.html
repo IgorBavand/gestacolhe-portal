@@ -1,3 +1,4 @@
+<app-confirmation-dialog/>
 <a class="skip" href="#main" (click)="main.focus(); $event.preventDefault()">Pular para o conteúdo</a>
 <div class="shell" [class.auth-shell]="!portal.unit">
   <aside class="sidebar" *ngIf="portal.unit">
@@ -16,7 +17,7 @@
   <div class="workspace">
     <header class="topbar" *ngIf="portal.unit">
       <span class="unit-name"><app-icon name="building"/>{{portal.unit.name}}</span>
-      <div class="inline"><ng-container *ngTemplateOutlet="themeControl"/><span class="demo-label" *ngIf="portal.demoActive">Dados sintéticos</span><button *ngIf="(portal.session?.units?.length || 0) > 1" (click)="portal.changeUnit()">Trocar unidade</button></div>
+      <div class="inline"><ng-container *ngTemplateOutlet="themeControl"/><span class="demo-label" *ngIf="portal.demoActive">Dados sintéticos</span><button *ngIf="(portal.session?.units?.length || 0) > 1" [disabled]="portal.changingUnit" (click)="portal.changeUnit()">Trocar unidade</button></div>
     </header>
     <div class="access-theme" *ngIf="!portal.unit"><ng-container *ngTemplateOutlet="themeControl"/></div>
     <main #main id="main" tabindex="-1" [class.content]="portal.unit">

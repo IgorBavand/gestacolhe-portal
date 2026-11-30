@@ -6,25 +6,44 @@
   <div *ngIf="!draft && !busy"><button (click)="load()">Carregar SBAR</button></div>
   <ng-container *ngIf="draft">
     <p><strong>{{draft.approvedAt ? 'Aprovado' : 'Rascunho'}}</strong> · Versão {{draft.version}}</p>
-    <div *ngIf="local as edits" class="stack">
-      <h3>Edição local</h3>
-      <div *ngFor="let field of fields"><strong>{{field.label}}</strong><p class="preserve-text">{{edits[field.key]}}</p></div>
-      <div class="inline"><button *ngIf="!draft.approvedAt && !locked" (click)="restore()">Reaplicar edição local</button><button (click)="local = undefined">Descartar edição local</button></div>
+    <div class="notice inline" *ngIf="serverChanged">
+      <strong>Há novidades neste atendimento</strong><button [disabled]="busy" (click)="load()">Conferir versão do SBAR</button>
     </div>
-    <div class="stack" *ngIf="draft.approvedAt || locked; else editor">
+    <div *ngIf="local as edits" class="stack">
+      <div class="form-grid">
+        <div class="stack">
+          <h3>Versão do servidor · {{draft.version}}</h3>
+          <div *ngFor="let field of fields"><strong>{{field.label}}</strong><p class="preserve-text">{{draft.content[field.wire]}}</p></div>
+        </div>
+        <div class="stack">
+          <h3>Edição local</h3>
+          <div *ngFor="let field of fields">
+            <label *ngIf="!draft.approvedAt; else fieldName" class="check-label">
+              <input type="checkbox" [checked]="selectedFields.has(field.key)" (change)="toggleField(field.key, $any($event.target).checked)">
+              Reaplicar {{field.label}}
+            </label>
+            <ng-template #fieldName><strong>{{field.label}}</strong></ng-template>
+            <p class="preserve-text">{{edits[field.key]}}</p>
+          </div>
+        </div>
+      </div>
+      <div class="inline"><button *ngIf="!draft.approvedAt" [disabled]="busy || serverChanged || !selectedFields.size" (click)="restore()">Reaplicar edição local</button><button (click)="discardLocal()">Descartar edição local</button></div>
+    </div>
+    <div class="stack" *ngIf="draft.approvedAt && !local">
       <div *ngFor="let field of fields"><strong>{{field.label}}</strong><p class="preserve-text">{{draft.content[field.wire]}}</p></div>
     </div>
+    <ng-container *ngIf="!draft.approvedAt && !local" [ngTemplateOutlet]="editor"/>
     <ng-template #editor>
       <form class="stack" [formGroup]="form" (ngSubmit)="submit('save')">
-        <fieldset [disabled]="busy" class="form-grid">
+        <fieldset [disabled]="busy || serverChanged" class="form-grid">
           <legend>Conteúdo do registro</legend>
-          <label *ngFor="let field of fields">{{field.label}}<textarea [formControlName]="field.key" [id]="field.key" [attr.maxlength]="field.max" [attr.aria-invalid]="form.controls[field.key].touched && form.controls[field.key].invalid"></textarea><small *ngIf="form.controls[field.key].touched && form.controls[field.key].invalid">Preencha este campo.</small></label>
+          <label *ngFor="let field of fields">{{field.label}}<textarea [formControlName]="field.key" [id]="field.key" [attr.maxlength]="field.max" [attr.aria-describedby]="form.controls[field.key].touched && form.controls[field.key].invalid ? field.key + '-error' : null" [attr.aria-invalid]="form.controls[field.key].touched && form.controls[field.key].invalid"></textarea><small [id]="field.key + '-error'" *ngIf="form.controls[field.key].touched && form.controls[field.key].invalid">Preencha este campo.</small></label>
         </fieldset>
-        <div class="inline"><button [disabled]="busy || !!local" class="primary">Salvar rascunho</button><button type="button" [disabled]="busy || form.dirty || !!local" (click)="submit('generate')"><app-icon name="sparkles"/>Gerar rascunho com IA</button></div>
+        <div class="inline"><button [class.primary]="form.dirty || !confirmation.value" [disabled]="busy || serverChanged || !!local">Salvar rascunho</button><button type="button" [disabled]="busy || serverChanged || form.dirty || !!local" (click)="submit('generate')"><app-icon name="sparkles"/>Gerar rascunho com IA</button></div>
       </form>
       <p *ngIf="form.dirty">Salve as edições antes de gerar ou aprovar o registro.</p>
       <label class="check-label"><input type="checkbox" [formControl]="confirmation"> Conferi a versão salva e autorizo a aprovação deste SBAR.</label>
-      <div><button class="primary" [disabled]="busy || form.dirty || !!local || !confirmation.value" (click)="submit('approve')"><app-icon name="check"/>Aprovar SBAR</button></div>
+      <div><button [class.primary]="!form.dirty && confirmation.value" [disabled]="busy || serverChanged || form.dirty || !!local || !confirmation.value" (click)="submit('approve')"><app-icon name="check"/>Aprovar SBAR</button></div>
     </ng-template>
   </ng-container>
 </section>
