@@ -1,0 +1,329 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { CommonModule } from '@angular/common';
+import { Component, ElementRef, inject, InjectionToken, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
+import { firstValueFrom, interval, Subscription } from 'rxjs';
+import { EncounterComponent } from '../encounters/encounter';
+import { Confirmation } from '../../core/confirmation';
+import { message, Portal } from '../../core/session';
+import { IconComponent } from '../../shared/icon';
+import type { LocalAudioTrack, LocalTrack, LocalVideoTrack, RemoteParticipant, RemoteTrack, Room } from 'twilio-video';
+
+type Status = 'WAITING' | 'PREPARING' | 'READY' | 'CLOSING' | 'CLOSED' | 'CANCELLED';
+interface Consultation { id: string; status: Status; requestedAt: string; encounterId?: string | null }
+interface VideoAccess { roomSid: string; token: string; expiresAt: string }
+
+export const LOAD_VIDEO = new InjectionToken<() => Promise<Pick<typeof import('twilio-video'), 'connect' | 'createLocalTracks'>>>(
+  'Twilio Video loader', { providedIn: 'root', factory: () => () => import('twilio-video') }
+);
+
+@Component({
+  selector: 'app-telecare',
+  standalone: true,
+  imports: [CommonModule, IconComponent, EncounterComponent],
+  templateUrl: './telecare.html',
+  styleUrls: ['./telecare.scss']
+})
+export class TelecareComponent implements OnInit, OnDestroy {
+  @ViewChild(EncounterComponent) clinical?: EncounterComponent;
+  @ViewChild('localMedia', { static: true }) localMedia!: ElementRef<HTMLElement>;
+  @ViewChild('remoteMedia', { static: true }) remoteMedia!: ElementRef<HTMLElement>;
+  readonly physician = this.route.snapshot.data['role'] === 'physician';
+  readonly units = this.physician ? [] : this.portal.patientUnits || [];
+  consultation: Consultation | null = null;
+  unitId = this.physician ? (this.portal.unit?.id || '') : this.units.length === 1 ? this.units[0].id : '';
+  waiting = 0;
+  busy = false;
+  camera = true;
+  microphone = true;
+  peerConnected = false;
+  peerVideo = false;
+  playbackBlocked = false;
+  private remoteVideo = new Set<RemoteTrack>();
+  private participantCleanup = new Map<RemoteParticipant, () => void>();
+  room?: Room;
+  error = '';
+  connectionNote = '';
+  statusError = '';
+  checkedQueue = false;
+  private tracks: LocalTrack[] = [];
+  private pendingConnection?: ReturnType<typeof import('twilio-video')['connect']>;
+  private timer?: Subscription;
+  private destroyed = false;
+  private refreshing = false;
+  private readonly loadVideo = inject(LOAD_VIDEO);
+  private revision = 0;
+  private expectedEncounter?: string;
+
+  constructor(public portal: Portal, private route: ActivatedRoute, private confirmation: Confirmation, private router: Router) {
+    const encounterId = router.getCurrentNavigation()?.extras.state?.['encounterId'];
+    if (this.physician && typeof encounterId === 'string') this.expectedEncounter = encounterId;
+  }
+  canLeave() { return this.clinical?.canLeave() ?? true; }
+  trackClinical(_index: number, id: string) { return id; }
+  get clinicalIds() {
+    const id = this.physician ? this.consultation?.encounterId : null;
+    return id ? [id] : [];
+  }
+  private get base() { return '/units/' + encodeURIComponent(this.unitId) + '/telecare/' + (this.physician ? 'physician' : 'patient'); }
+
+  ngOnInit() {
+    void this.refresh();
+    this.timer = interval(5000).subscribe(() => void this.refresh());
+  }
+
+  ngOnDestroy() {
+    this.destroyed = true;
+    this.timer?.unsubscribe();
+    this.disconnect();
+  }
+
+  selectUnit(id: string) {
+    if (this.busy || this.room || id === this.unitId || (id && !this.units.some(unit => unit.id === id))) return;
+    this.unitId = id;
+    this.revision++;
+    this.consultation = null;
+    this.error = '';
+    this.statusError = '';
+    void this.refresh();
+  }
+
+  async refresh() {
+    if (!this.unitId || this.busy || this.refreshing || this.destroyed) return;
+    const revision = this.revision;
+    const base = this.base;
+    const id = this.consultation?.id;
+    const terminal = this.consultation?.status === 'CLOSED' || this.consultation?.status === 'CANCELLED';
+    this.refreshing = true;
+    try {
+      const path = !this.physician && id && !terminal ? '/' + id : '/active';
+      const result = await firstValueFrom(this.portal.request<Consultation | null>('GET', base + path));
+      if (!this.isCurrent(revision)) return;
+      const expected = this.expectedEncounter;
+      this.expectedEncounter = undefined;
+      if (expected && result?.encounterId !== expected) {
+        void this.router.navigate(['/unidades', this.unitId, 'atendimentos', expected], { replaceUrl: true });
+        return;
+      }
+      // A terminal consultation can still have a clinical record open after /active returns 204.
+      if (result && (!this.clinical || this.consultation?.id === result.id)) this.consultation = result;
+      else if (this.physician && this.consultation?.encounterId && !terminal) {
+        this.consultation = { ...this.consultation, status: 'CLOSED' };
+      } else if (!result && !terminal) this.consultation = null;
+      if (this.room && this.consultation?.status !== 'READY') this.disconnect();
+      if (this.physician) {
+        const queue = await firstValueFrom(this.portal.request<{ waiting: number }>('GET', base + '/queue'));
+        if (this.isCurrent(revision)) { this.waiting = queue.waiting; this.checkedQueue = true; }
+      }
+      if (this.isCurrent(revision)) this.statusError = '';
+    } catch (error) {
+      if (this.isCurrent(revision)) {
+        this.statusError = message(error);
+        if (error instanceof HttpErrorResponse && (error.status === 403 || error.status === 404)) {
+          this.disconnect();
+          this.consultation = null;
+          this.checkedQueue = false;
+        }
+      }
+    } finally {
+      this.refreshing = false;
+      if (!this.isCurrent(revision) && !this.busy && !this.destroyed) void this.refresh();
+    }
+  }
+
+  async action(action: 'queue' | 'claim-next' | 'start' | 'cancel' | 'close') {
+    if (this.busy || !this.unitId) return;
+    if (action === 'claim-next' && !await this.canLeave()) return;
+    if (action === 'close' && this.consultation?.status === 'READY' && !await this.confirmation.ask(
+      'Encerrar videochamada?', 'A sala será encerrada para as duas pessoas. O registro clínico continuará aberto.',
+      'Encerrar sala', 'Continuar na sala'
+    )) return;
+    if (this.busy || this.destroyed) return;
+    const id = this.consultation?.id;
+    const direct = action === 'queue' || action === 'claim-next';
+    if (!direct && !id) return;
+    this.revision++;
+    this.busy = true;
+    this.error = '';
+    let openingRoom = action === 'start';
+    if (action === 'claim-next' || openingRoom) this.connectionNote = 'Preparando a sala de vídeo…';
+    try {
+      const result = await firstValueFrom(this.portal.request<Consultation | null>('POST',
+        this.base + (direct ? '/' + action : '/' + id + '/' + action)));
+      if (this.destroyed) return;
+      if (result || action !== 'claim-next') this.consultation = result;
+      if (action === 'claim-next' && result?.status === 'PREPARING') {
+        openingRoom = true;
+        const ready = await firstValueFrom(this.portal.request<Consultation>('POST',
+          this.base + '/' + encodeURIComponent(result.id) + '/start'));
+        if (this.destroyed) return;
+        this.consultation = ready;
+      }
+      this.connectionNote = '';
+      if (action === 'close' || action === 'cancel') this.disconnect();
+      if (action === 'claim-next' && !result) this.connectionNote = 'Nenhuma paciente disponível na fila.';
+    } catch (error) {
+      if (!this.destroyed) {
+        this.connectionNote = '';
+        this.error = openingRoom && error instanceof HttpErrorResponse && error.status === 503
+          ? 'O serviço de vídeo está indisponível. A paciente continua reservada. Tente abrir a sala novamente.'
+          : message(error);
+      }
+    } finally {
+      this.busy = false;
+      void this.refresh();
+    }
+  }
+
+  async connect() {
+    if (this.busy || this.room || this.consultation?.status !== 'READY') return;
+    this.revision++;
+    this.busy = true;
+    this.error = '';
+    const consultationId = this.consultation.id;
+    this.connectionNote = 'Aguardando acesso à câmera e ao microfone…';
+    try {
+      const video = await this.loadVideo();
+      if (this.destroyed) return;
+      const tracks = await video.createLocalTracks({ audio: true, video: { width: 640 }, logLevel: 'off' });
+      if (this.destroyed) {
+        tracks.forEach(track => { if (track.kind !== 'data') track.stop(); });
+        return;
+      }
+      this.tracks = tracks;
+      this.camera = true;
+      this.microphone = true;
+      this.connectionNote = 'Conectando à sala…';
+      const access = await firstValueFrom(this.portal.request<VideoAccess>('POST',
+        this.base + '/' + consultationId + '/video-token'));
+      if (this.destroyed) return;
+      this.pendingConnection = video.connect(access.token, { name: access.roomSid, tracks, logLevel: 'off' });
+      const room = await this.pendingConnection;
+      this.pendingConnection = undefined;
+      if (this.destroyed) {
+        room.disconnect();
+        return;
+      }
+      this.room = room;
+      for (const track of tracks) {
+        if (track.kind === 'video') {
+          const element = track.attach();
+          element.muted = true;
+          element.setAttribute('playsinline', '');
+          this.localMedia.nativeElement.appendChild(element);
+        }
+      }
+      room.participants.forEach(participant => this.attachParticipant(participant));
+      room.on('participantConnected', participant => this.attachParticipant(participant));
+      room.on('participantDisconnected', participant => {
+        this.participantCleanup.get(participant)?.();
+        this.participantCleanup.delete(participant);
+        this.peerConnected = this.participantCleanup.size > 0;
+      });
+      room.on('reconnecting', () => this.connectionNote = 'Reconectando à sala…');
+      room.on('reconnected', () => this.connectionNote = '');
+      room.on('disconnected', () => {
+        if (this.room !== room) return;
+        room.removeAllListeners();
+        this.room = undefined;
+        this.disconnect();
+        if (!this.destroyed) this.error = 'A conexão de vídeo foi interrompida. Confira se a sala continua disponível.';
+        void this.refresh();
+      });
+      this.connectionNote = '';
+    } catch (error) {
+      this.pendingConnection = undefined;
+      this.disconnect();
+      if (!this.destroyed) this.error = error instanceof HttpErrorResponse ? message(error)
+        : 'Não foi possível entrar na sala. Confira a conexão e o acesso à câmera e ao microfone.';
+    } finally {
+      this.busy = false;
+      void this.refresh();
+    }
+  }
+
+  private attachParticipant(participant: RemoteParticipant) {
+    if (this.participantCleanup.has(participant)) return;
+    this.peerConnected = true;
+    const attached = new Map<RemoteTrack, () => void>();
+    const attach = (track: RemoteTrack) => {
+      if (track.kind === 'data' || attached.has(track)) return;
+      const element = track.attach();
+      element.setAttribute('playsinline', '');
+      this.remoteMedia.nativeElement.appendChild(element);
+      void this.play(element);
+      const updateVideo = () => {
+        if (track.kind !== 'video') return;
+        if (track.isEnabled) this.remoteVideo.add(track);
+        else this.remoteVideo.delete(track);
+        this.peerVideo = this.remoteVideo.size > 0;
+      };
+      updateVideo();
+      track.on('enabled', updateVideo);
+      track.on('disabled', updateVideo);
+      attached.set(track, () => {
+        track.removeListener('enabled', updateVideo);
+        track.removeListener('disabled', updateVideo);
+        this.remoteVideo.delete(track);
+        this.peerVideo = this.remoteVideo.size > 0;
+        track.detach(element);
+        element.remove();
+      });
+    };
+    const detach = (track: RemoteTrack) => {
+      attached.get(track)?.();
+      attached.delete(track);
+    };
+    participant.tracks.forEach(publication => { if (publication.track) attach(publication.track); });
+    participant.on('trackSubscribed', attach);
+    participant.on('trackUnsubscribed', detach);
+    this.participantCleanup.set(participant, () => {
+      participant.removeListener('trackSubscribed', attach);
+      participant.removeListener('trackUnsubscribed', detach);
+      attached.forEach(cleanup => cleanup());
+      attached.clear();
+    });
+  }
+
+  private async play(element: HTMLMediaElement) {
+    try { await element.play(); }
+    catch { if (!this.destroyed && this.room && element.isConnected) this.playbackBlocked = true; }
+  }
+  resumePlayback() {
+    this.playbackBlocked = false;
+    this.remoteMedia.nativeElement.querySelectorAll<HTMLMediaElement>('audio, video').forEach(element => void this.play(element));
+  }
+
+  toggleCamera() {
+    const track = this.tracks.find((item): item is LocalVideoTrack => item.kind === 'video');
+    if (track) { this.camera = !this.camera; track.enable(this.camera); }
+  }
+
+  toggleMicrophone() {
+    const track = this.tracks.find((item): item is LocalAudioTrack => item.kind === 'audio');
+    if (track) { this.microphone = !this.microphone; track.enable(this.microphone); }
+  }
+
+  disconnect() {
+    this.pendingConnection?.cancel();
+    this.pendingConnection = undefined;
+    const room = this.room;
+    this.room = undefined;
+    room?.removeAllListeners();
+    this.participantCleanup.forEach(cleanup => cleanup());
+    this.participantCleanup.clear();
+    room?.disconnect();
+    for (const track of this.tracks) {
+      if (track.kind !== 'data') { track.stop(); track.detach().forEach(element => element.remove()); }
+    }
+    this.tracks = [];
+    this.localMedia?.nativeElement.replaceChildren();
+    this.remoteMedia?.nativeElement.replaceChildren();
+    this.peerConnected = false;
+    this.peerVideo = false;
+    this.playbackBlocked = false;
+    this.connectionNote = '';
+  }
+
+  private isCurrent(revision: number) { return !this.destroyed && revision === this.revision; }
+}

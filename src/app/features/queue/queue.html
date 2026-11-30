@@ -29,7 +29,7 @@
       <span><span class="mobile-label">Abertura</span>{{row.openedAt | date:openingFormat(row.openedAt)}}</span>
       <span class="elapsed"><span class="mobile-label">{{status === 'WAITING' ? 'Tempo de espera' : 'Desde a abertura'}}</span><app-icon name="clock"/>{{wait(row)}}</span>
       <span class="badge" [attr.data-status]="row.status"><span class="status-dot"></span>{{labels[row.status]}}</span>
-      <button *ngIf="portal.clinician" class="row-action" [attr.aria-label]="(row.status === 'WAITING' ? 'Ver e assumir' : 'Ver atendimento') + ' de ' + (names.get(row.patientId)?.name || 'paciente ' + row.patientId.slice(0,8))" (click)="portal.openDetails(row)">{{row.status === 'WAITING' ? 'Ver e assumir' : 'Ver atendimento'}}<app-icon name="chevron"/></button>
+      <button *ngIf="portal.clinician" class="row-action" [disabled]="openingVideoId === row.id" [attr.aria-label]="(isVideoEncounter(row) ? 'Atender por vídeo' : row.status === 'WAITING' ? 'Ver e assumir' : 'Ver atendimento') + ' de ' + (names.get(row.patientId)?.name || 'paciente ' + row.patientId.slice(0,8))" (click)="open(row)">{{isVideoEncounter(row) ? 'Atender por vídeo' : row.status === 'WAITING' ? 'Ver e assumir' : 'Ver atendimento'}}<app-icon name="chevron"/></button>
     </article>
   </div>
   <div class="board-footer">

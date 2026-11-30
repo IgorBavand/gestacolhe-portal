@@ -9,23 +9,35 @@
   <div class="record-list">
     <div class="record-row" *ngFor="let patient of rows">
       <div class="person"><span class="avatar" aria-hidden="true">{{patient.fullName.slice(0,1)}}</span><div><strong>{{patient.fullName}}</strong><small>Nascimento {{patient.birthDate | date:'dd/MM/yyyy':'UTC'}}</small></div></div>
-      <button (click)="choose(patient)" [attr.aria-pressed]="selected?.id === patient.id">Selecionar</button>
+      <button [disabled]="bindingIdentity || busy" (click)="choose(patient)" [attr.aria-pressed]="selected?.id === patient.id">Selecionar</button>
     </div>
   </div>
   <div class="inline" *ngIf="offset || rows.length === limit"><button [disabled]="!offset || loading" (click)="page(offset - limit)">Anterior</button><button [disabled]="rows.length < limit || loading" (click)="page(offset + limit)">Próxima</button></div>
-  <div><button (click)="startCreate()"><app-icon name="plus"/>Cadastrar paciente</button></div>
+  <div><button [disabled]="bindingIdentity || busy" (click)="startCreate()"><app-icon name="plus"/>Cadastrar paciente</button></div>
 </section>
 <section class="panel stack" *ngIf="selected && !creating" aria-labelledby="selected-patient">
   <h2 id="selected-patient" tabindex="-1">{{confirming ? 'Confirmar abertura' : 'Paciente selecionada'}}</h2>
   <strong>{{selected.fullName}}</strong>
   <p>Nascimento {{selected.birthDate | date:'dd/MM/yyyy':'UTC'}}</p>
   <p class="error" *ngIf="actionError" role="alert">{{actionError}}</p>
-  <div class="inline">
+  <div class="inline" *ngIf="!bindingIdentity">
     <button *ngIf="!confirming" class="primary" (click)="confirmOpen()"><app-icon name="plus"/>Abrir atendimento</button>
     <button *ngIf="confirming" class="primary" [disabled]="busy" (click)="open()"><app-icon name="check"/>Confirmar abertura</button>
     <button [disabled]="busy" (click)="edit()">Editar cadastro</button>
+    <button *ngIf="portal.admin && !portal.demoActive && !confirming" [disabled]="busy" (click)="showIdentity()">Vincular conta para teleatendimento</button>
     <button [disabled]="busy" (click)="switchPatient()">Trocar paciente</button>
   </div>
+  <form *ngIf="bindingIdentity" class="stack" (ngSubmit)="bindIdentity()">
+    <label>Identificador institucional (sub)
+      <input id="telecare-subject" autocomplete="off" maxlength="255" [formControl]="identitySubject"
+        [attr.aria-invalid]="identitySubject.touched && !identitySubject.value.trim()" aria-describedby="telecare-subject-help">
+      <small id="telecare-subject-help">Informe o sub da conta da paciente após conferir a titularidade.</small>
+    </label>
+    <div class="inline">
+      <button type="submit" class="primary" [disabled]="busy || !identitySubject.value.trim()">Vincular conta</button>
+      <button type="button" [disabled]="busy" (click)="cancelIdentity()">Cancelar</button>
+    </div>
+  </form>
 </section>
 <form class="panel stack" *ngIf="creating" [formGroup]="form" (ngSubmit)="save()">
   <h2 id="patient-form-title" tabindex="-1">{{editing ? 'Editar cadastro' : 'Cadastrar paciente'}}</h2>

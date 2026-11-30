@@ -52,3 +52,9 @@ npm test -- --watch=false --browsers=ChromeHeadless
 ```
 
 O build fica em `dist/gestacolhe-portal`. Para validar concorrência e isolamento com dados sintéticos de ponta a ponta, use duas sessões institucionais de teste ligadas ao backend.
+
+## Teleatendimento
+
+O menu **Teleatendimento** aparece para profissionais autorizados na unidade. Ao clicar em **Atender por vídeo**, o portal reserva a próxima paciente e abre a sala. Depois, o vídeo da paciente fica à esquerda e o registro clínico à direita. Em telas estreitas, o vídeo aparece acima do registro. **Sair do vídeo** desconecta apenas a sessão atual. **Encerrar sala** fecha a videochamada das duas pessoas e mantém o registro clínico disponível.
+
+A paciente usa **Entrar como paciente** e entra na fila da unidade. Na tela **Pacientes**, a administração pode selecionar um cadastro e usar **Vincular conta para teleatendimento** com o identificador `sub` verificado. Configure o profissional com CRM e vínculo ativo, e as credenciais da Twilio Video no backend, conforme o guia `docs/telecare.md` do Gestacolhe. As duas contas precisam entrar na sala separadamente. Use HTTPS fora de localhost.

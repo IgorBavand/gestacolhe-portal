@@ -1,7 +1,8 @@
-<header class="encounter-header">
-  <a routerLink="/fila" class="back-link"><app-icon name="back"/>Voltar à fila</a>
+<header class="encounter-header" [class.embedded-encounter]="embedded">
+  <a *ngIf="!embedded" routerLink="/fila" class="back-link"><app-icon name="back"/>Voltar à fila</a>
   <div class="page-heading">
-    <div><h1>{{patient?.fullName || 'Atendimento'}}</h1><p>{{portal.unit?.name}} <span *ngIf="patient">· Nascimento {{patient.birthDate | date:'dd/MM/yyyy':'UTC'}}</span></p></div>
+    <div><h1 *ngIf="!embedded; else embeddedTitle">{{patient?.fullName || 'Atendimento'}}</h1>
+      <ng-template #embeddedTitle><h2>{{patient?.fullName || 'Registro do atendimento'}}</h2></ng-template><p>{{portal.unit?.name}} <span *ngIf="patient">· Nascimento {{patient.birthDate | date:'dd/MM/yyyy':'UTC'}}</span></p></div>
     <span *ngIf="encounter as care" class="badge" [attr.data-status]="care.status"><span class="status-dot"></span>{{labels[care.status]}}</span>
   </div>
   <nav class="tabs" aria-label="Seções do atendimento">

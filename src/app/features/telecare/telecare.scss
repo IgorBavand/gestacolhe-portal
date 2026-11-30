@@ -1,0 +1,23 @@
+:host { display: block; }
+:host-context(.auth-shell) { max-width: 52rem; margin-inline: auto; padding: clamp(1rem, 3vw, 2rem); }
+.telecare-layout { display: grid; gap: clamp(1rem, 2vw, 1.5rem); align-items: start; }
+.with-record { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+.call-column, .clinical-column { min-width: 0; }
+.video-stage { position: relative; overflow: hidden; background: #122021; color: #f1f7f6; border-radius: .65rem; aspect-ratio: 16 / 10; }
+.video-media { position: absolute; inset: 0; }
+.video-empty { position: absolute; inset: 0; display: grid; justify-items: center; align-content: center; gap: .5rem; padding: 1rem; text-align: center; }
+.video-empty p { color: inherit; }
+.video-label { position: absolute; left: .5rem; bottom: .5rem; padding: .1rem .45rem; background: #172a2a; color: white; border-radius: .25rem; font-size: .8rem; }
+.self-view { position: absolute; right: .6rem; bottom: .6rem; width: 27%; aspect-ratio: 4 / 3; border-radius: .4rem; overflow: hidden; background: #203536; border: 1px solid #8aaba8; }
+@media (min-width: 1000px) {
+  .with-record .call-column {
+    position: sticky; top: 1rem;
+    max-height: calc(100vh - 2rem);
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+    padding: .25rem;
+  }
+}
+@media (max-width: 999px) {
+  .with-record { grid-template-columns: minmax(0, 1fr); }
+}

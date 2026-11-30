@@ -227,3 +227,15 @@ dialog::backdrop { background: #071110a6; }
 dialog p { margin: .65rem 0 1rem; }
 summary { min-height: 44px; align-content: center; cursor: pointer; font-weight: 650; }
 .preserve-text { overflow-wrap: anywhere; }
+
+app-telecare .video-media video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.embedded-encounter { position: static; }
+.embedded-encounter h2 { margin: .18rem 0 .45rem; }
+
+.video-stage .video-media.camera-off video { visibility: hidden; }

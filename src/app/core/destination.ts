@@ -8,5 +8,5 @@ export function encounterDestination(url: string) {
 }
 
 export function internalDestination(url: unknown): string | undefined {
-  return typeof url === 'string' && (['/fila', '/pacientes', '/equipe'].includes(url) || encounterDestination(url)) ? url : undefined;
+  return typeof url === 'string' && (['/fila', '/pacientes', '/equipe', '/teleatendimento/paciente', '/teleatendimento/medico'].includes(url) || encounterDestination(url)) ? url : undefined;
 }

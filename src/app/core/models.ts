@@ -3,7 +3,7 @@ export type Status = 'WAITING' | 'IN_TRIAGE' | 'TRIAGED' | 'CLOSED';
 export const statuses: Record<Status, string> = {
   WAITING: 'Em espera', IN_TRIAGE: 'Em triagem', TRIAGED: 'Triado', CLOSED: 'Encerrado'
 };
-export interface Unit { id: string; name: string; role: Role }
+export interface Unit { id: string; name: string; role: Role; canProvideTelecare?: boolean }
 export interface Session { professional: { id: string; displayName: string }; units: Unit[] }
 export interface Patient { id: string; fullName: string; birthDate: string }
 export interface Encounter { id: string; patientId: string; status: Status; assignedTo: string | null; openedAt: string; closedAt: string | null; version: number }

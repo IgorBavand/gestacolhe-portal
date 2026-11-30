@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { Component, ElementRef, HostListener, Input, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { interval, Subscription } from 'rxjs';
 import { Assessment, Details, Encounter, Patient, statuses } from '../../core/models';
@@ -12,6 +12,7 @@ import { ResultComponent } from '../triage/result';
 import { TriageComponent } from '../triage/triage';
 
 @Component({
+  selector: "app-encounter",
   standalone: true, imports: [CommonModule, RouterModule, IconComponent, TriageComponent, ResultComponent, SbarComponent, PrenatalComponent],
   templateUrl: './encounter.html'
 })
@@ -19,7 +20,9 @@ export class EncounterComponent implements OnInit, OnDestroy {
   @ViewChild(SbarComponent) sbar?: SbarComponent;
   @ViewChild(TriageComponent) triage?: TriageComponent;
   encounter?: Encounter;
-  path = '/encounters/' + encodeURIComponent(this.route.snapshot.paramMap.get('encounterId')!);
+  @Input() encounterId?: string;
+  get path() { return '/encounters/' + encodeURIComponent(this.encounterId ?? this.route.snapshot.paramMap.get('encounterId')!); }
+  get embedded() { return !!this.encounterId; }
   triageVisited = false;
   hasNews = false;
   private latestVersion?: number;
@@ -93,6 +96,7 @@ export class EncounterComponent implements OnInit, OnDestroy {
     this.refresh?.unsubscribe();
     this.refresh = this.portal.records<Details>('GET', this.path + '?limit=' + this.limit + '&offset=' + offset).subscribe({
       next: data => {
+        const initial = !this.loaded;
         this.loaded = true; this.loadError = ''; this.offset = offset;
         if (automatic && this.latestVersion !== undefined && this.latestVersion !== data.encounter.version) this.hasNews = true;
         if (!automatic && offset === 0) this.hasNews = false;
@@ -101,6 +105,7 @@ export class EncounterComponent implements OnInit, OnDestroy {
           this.notice = 'Outra pessoa assumiu este atendimento.';
         }
         this.encounter = data.encounter;
+        if (initial && this.embedded && this.canAssess && data.encounter.status === 'IN_TRIAGE') this.show('triage');
         this.assessments = data.triages;
         if (!this.active) this.active = data.triages[0];
         if (!this.patientRequestStarted) {

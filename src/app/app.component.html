@@ -6,6 +6,8 @@
     <nav aria-label="Navegação principal">
       <a routerLink="/fila" routerLinkActive="active" ariaCurrentWhenActive="page"><app-icon name="queue"/>Fila</a>
       <a routerLink="/pacientes" routerLinkActive="active" ariaCurrentWhenActive="page"><app-icon name="users"/>Pacientes</a>
+      <a *ngIf="portal.unit?.canProvideTelecare && !portal.demoActive" routerLink="/teleatendimento/medico" routerLinkActive="active"
+        ariaCurrentWhenActive="page"><app-icon name="video"/>Teleatendimento</a>
       <a *ngIf="portal.admin" routerLink="/equipe" routerLinkActive="active" ariaCurrentWhenActive="page"><app-icon name="team"/>Equipe</a>
     </nav>
     <div class="account">

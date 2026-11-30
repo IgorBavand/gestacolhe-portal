@@ -16,6 +16,7 @@ const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).rep
 export class Portal {
   config: Config | null = null;
   session: Session | null = null;
+  patientUnits: { id: string; name: string }[] | null = null;
   unit: Unit | null = null;
   queueFilter = { status: 'WAITING' as Status, offset: 0 };
   private destination?: string;
@@ -31,6 +32,7 @@ export class Portal {
   constructor(private http: HttpClient, private router: Router) {}
   get clinician() { return this.unit?.role === 'CLINICIAN'; }
   get admin() { return this.unit?.role === 'ADMIN'; }
+  get patientDestination() { return this.destination === '/teleatendimento/paciente'; }
   get demoActive() { return !!this.demo; }
   get unitPath() { return '/units/' + encodeURIComponent(this.unit!.id); }
   private get redirectUri() { return new URL(document.baseURI).href; }
@@ -60,17 +62,28 @@ export class Portal {
       this.token = response.access_token;
       this.idToken = response.id_token || '';
       this.destination = internalDestination(transaction.destination);
-      await this.loadSession();
+      if (this.destination === '/teleatendimento/paciente') {
+        const units = await firstValueFrom(this.request<{ id: string; name: string }[]>('GET', '/telecare/patient/units'));
+        if (!units.length) throw new Error('Sua conta ainda precisa ser vinculada à unidade de atendimento.');
+        this.patientUnits = units;
+        this.destination = undefined;
+        await this.router.navigateByUrl('/teleatendimento/paciente');
+      } else {
+        await this.loadSession();
+      }
     } catch (error) {
       this.token = '';
       this.idToken = '';
+      this.patientUnits = null;
       this.error = error instanceof HttpErrorResponse && error.status === 403
         ? 'Solicite à administração da unidade a ativação do seu vínculo institucional.'
         : message(error);
     } finally { this.busy = false; }
   }
 
-  async login() {
+  async login(patient = false) {
+    if (patient) this.rememberDestination('/teleatendimento/paciente');
+    else if (this.patientDestination) this.destination = undefined;
     const oidc = this.config?.oidc;
     if (!oidc) { this.error = 'O acesso institucional ainda precisa ser configurado.'; return; }
     try {
@@ -115,6 +128,7 @@ export class Portal {
     const destination = this.destination;
     const target = destination && encounterDestination(destination);
     const accessible = target ? target.unitId === unit.id && unit.role === 'CLINICIAN'
+      : destination === '/teleatendimento/medico' ? !!unit.canProvideTelecare
       : destination !== '/equipe' || unit.role === 'ADMIN';
     if (this.unit?.id !== unit.id) this.queueFilter = { status: 'WAITING', offset: 0 };
     this.destination = undefined;
@@ -137,6 +151,7 @@ export class Portal {
     else this.destination = undefined;
     this.clearContext();
     this.session = null;
+    this.patientUnits = null;
     this.demo = null;
     this.token = '';
     this.idToken = '';

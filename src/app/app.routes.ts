@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import { ActivatedRouteSnapshot, BaseRouteReuseStrategy, CanActivateFn, CanDeactivateFn, Router, Routes } from '@angular/router';
+import { ActivatedRouteSnapshot, BaseRouteReuseStrategy, CanActivateFn, CanDeactivateFn, Router, RouterStateSnapshot, Routes } from '@angular/router';
 import { Injectable } from '@angular/core';
 import { Portal } from './core/session';
 import { uuidPattern } from './core/models';
@@ -49,5 +49,13 @@ export const routes: Routes = [
   { path: 'pacientes', canActivate: [guard(() => true)], canDeactivate: [protectEdits], loadComponent: () => import('./features/patients/patients').then(m => m.PatientsComponent) },
   { path: encounterPath, canActivate: [encounterGuard], canDeactivate: [protectEdits], loadComponent: () => import('./features/encounters/encounter').then(m => m.EncounterComponent) },
   { path: 'equipe', canActivate: [guard(p => p.admin)], loadComponent: () => import('./features/staff/staff').then(m => m.StaffComponent) },
+  { path: 'teleatendimento/medico', canDeactivate: [protectEdits], canActivate: [guard(p => !!p.unit?.canProvideTelecare && !p.demoActive)],
+    data: { role: 'physician' }, loadComponent: () => import('./features/telecare/telecare').then(m => m.TelecareComponent) },
+  { path: 'teleatendimento/paciente', canActivate: [(_route: ActivatedRouteSnapshot, state: RouterStateSnapshot) => {
+    const portal = inject(Portal);
+    if (portal.patientUnits) return true;
+    portal.rememberDestination(state.url);
+    return inject(Router).parseUrl('/');
+  }], data: { role: 'patient' }, loadComponent: () => import('./features/telecare/telecare').then(m => m.TelecareComponent) },
   { path: '**', redirectTo: '' }
 ];

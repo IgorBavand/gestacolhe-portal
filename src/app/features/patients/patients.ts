@@ -26,6 +26,8 @@ export class PatientsComponent implements OnInit, OnDestroy {
   creating = false;
   editing: Patient | null = null;
   confirming = false;
+  bindingIdentity = false;
+  identitySubject = new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(255)] });
   busy = false;
   opening = !!history.state?.opening;
   selected: Patient | null = null;
@@ -46,9 +48,9 @@ export class PatientsComponent implements OnInit, OnDestroy {
   }
   ngOnDestroy() { this.tasks.unsubscribe(); }
   page(offset: number) { this.offset = offset; this.refresh.next(); }
-  canLeave() { return !this.busy && (!this.form.dirty || this.confirmation.discard()); }
+  canLeave() { return !this.busy && ((!this.form.dirty && !this.identitySubject.dirty) || this.confirmation.discard()); }
   choose(patient: Patient) {
-    if (this.busy) return;
+    if (this.busy || this.bindingIdentity) return;
     this.selected = patient; this.actionError = ''; this.confirming = false;
     this.focus('selected-patient');
   }
@@ -72,6 +74,45 @@ export class PatientsComponent implements OnInit, OnDestroy {
     this.form.reset();
     this.actionError = '';
     this.focus('patient-form-title');
+  }
+  showIdentity() {
+    if (!this.selected || !this.portal.admin || this.portal.demoActive) return;
+    this.bindingIdentity = true;
+    this.actionError = '';
+    this.focus('telecare-subject');
+  }
+  async cancelIdentity() {
+    if (this.identitySubject.dirty && !await this.confirmation.discard()) return;
+    this.resetIdentity();
+    this.focus('selected-patient');
+  }
+  private resetIdentity() {
+    this.identitySubject.reset();
+    this.bindingIdentity = false;
+    this.actionError = '';
+  }
+  bindIdentity() {
+    const subject = this.identitySubject.value.trim();
+    if (!this.selected || !this.portal.admin || this.busy || !this.bindingIdentity) return;
+    if (!subject || this.identitySubject.invalid) {
+      this.identitySubject.markAsTouched();
+      this.focus('telecare-subject');
+      return;
+    }
+    this.busy = true;
+    this.actionError = '';
+    this.tasks.add(this.portal.records<void>('PUT', '/patients/' + encodeURIComponent(this.selected.id) + '/telecare-identity', { subject }).subscribe({
+      next: () => {
+        this.busy = false;
+        this.resetIdentity();
+        this.portal.notice = 'Conta da paciente vinculada ao teleatendimento.';
+        this.focus('selected-patient');
+      },
+      error: error => {
+        this.busy = false;
+        this.actionError = error.status === 409 ? 'Este vínculo entra em conflito com uma conta já vinculada. Confira a titularidade.' : message(error);
+      }
+    }));
   }
   async cancelForm() {
     if (this.form.dirty && !await this.confirmation.discard()) return;

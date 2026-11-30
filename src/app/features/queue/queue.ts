@@ -43,6 +43,9 @@ export class QueueComponent implements OnInit, OnDestroy {
   failed = '';
   private lifetime = new Subscription();
   private refresh?: Subscription;
+  private videoRefresh?: Subscription;
+  videoEncounterId?: string;
+  openingVideoId?: string;
 
   constructor(public portal: Portal, private router: Router) {}
   ngOnInit() {
@@ -51,7 +54,7 @@ export class QueueComponent implements OnInit, OnDestroy {
     this.load();
     this.lifetime.add(interval(30000).subscribe(() => this.load()));
   }
-  ngOnDestroy() { this.refresh?.unsubscribe(); this.lifetime.unsubscribe(); }
+  ngOnDestroy() { this.refresh?.unsubscribe(); this.videoRefresh?.unsubscribe(); this.lifetime.unsubscribe(); }
   select(status: Status) {
     if (status === this.status) return;
     this.status = status;
@@ -65,6 +68,7 @@ export class QueueComponent implements OnInit, OnDestroy {
     this.load();
   }
   load() {
+    this.loadVideoEncounter();
     this.refresh?.unsubscribe();
     this.loading = true;
     this.refresh = this.portal.records<Encounter[]>('GET', `/encounters?status=${this.status}&limit=${this.limit}&offset=${this.offset}`).subscribe({
@@ -73,6 +77,33 @@ export class QueueComponent implements OnInit, OnDestroy {
         this.loading = false; this.failed = message(error);
         if (error.status === 403) { this.rows = []; this.names.clear(); this.updated = null; }
       }
+    });
+  }
+  isVideoEncounter(row: Encounter) { return this.videoEncounterId === row.id; }
+  open(row: Encounter) {
+    if (!this.isVideoEncounter(row)) { this.portal.openDetails(row); return; }
+    if (this.openingVideoId) return;
+    this.openingVideoId = row.id;
+    this.lifetime.add(this.portal.records<{ encounterId?: string } | null>('GET', '/telecare/physician/active').subscribe({
+      next: active => {
+        this.openingVideoId = undefined;
+        this.videoEncounterId = active?.encounterId;
+        if (this.isVideoEncounter(row)) {
+          void this.router.navigateByUrl('/teleatendimento/medico', { state: { encounterId: row.id } });
+        } else this.portal.openDetails(row);
+      },
+      error: () => {
+        this.openingVideoId = undefined;
+        if (this.portal.unit) this.portal.openDetails(row);
+      }
+    }));
+  }
+  private loadVideoEncounter() {
+    if (!this.portal.unit?.canProvideTelecare || this.portal.demoActive) return;
+    this.videoRefresh?.unsubscribe();
+    this.videoRefresh = this.portal.records<{ encounterId?: string } | null>('GET', '/telecare/physician/active').subscribe({
+      next: active => this.videoEncounterId = active?.encounterId,
+      error: () => this.videoEncounterId = undefined
     });
   }
   loadName(id: string, retry = false) {
