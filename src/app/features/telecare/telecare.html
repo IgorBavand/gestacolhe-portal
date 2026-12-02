@@ -120,6 +120,15 @@
         <p *ngSwitchCase="'CANCELLED'" role="status">O atendimento foi cancelado.</p>
       </ng-container>
       <p *ngIf="connectionNote" role="status">{{connectionNote}}</p>
+      <p *ngIf="!physician && consultation?.videoStatusUnavailable" class="notice" role="status">
+        O serviço de vídeo está temporariamente indisponível.
+      </p>
+      <ng-container *ngIf="patientConsultationActive && consultation as active">
+        <div *ngIf="!room && active.status !== 'WAITING'">
+          <button type="button" [disabled]="busy" (click)="action('cancel')">Sair da espera</button>
+        </div>
+        <app-patient-prescriptions *ngIf="active.hasPrescriptions" [unitId]="unitId" [consultationId]="active.id"/>
+      </ng-container>
       <div *ngIf="canReturnToVideoQueue">
         <button type="button" aria-label="Voltar à fila de vídeo" title="Voltar à fila de vídeo" [disabled]="busy" (click)="returnToVideoQueue()">
           <app-icon name="back"/>
@@ -167,6 +176,8 @@
           <small>{{item.unitName}}</small>
         </div>
         <span class="badge" [attr.data-status]="item.status">{{item.status === 'CLOSED' ? 'Concluída' : 'Cancelada'}}</span>
+        <app-patient-prescriptions *ngIf="item.hasPrescriptions" class="history-prescriptions"
+          [unitId]="item.unitId" [consultationId]="item.id"/>
       </li>
     </ul>
     <nav *ngIf="historyOffset || historyHasMore" class="history-pages" aria-label="Páginas do histórico de consultas">

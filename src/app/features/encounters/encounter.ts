@@ -7,18 +7,20 @@ import { Confirmation } from '../../core/confirmation';
 import { message, Portal } from '../../core/session';
 import { IconComponent } from '../../shared/icon';
 import { PrenatalComponent } from '../patients/prenatal';
+import { PrescriptionsComponent } from '../prescriptions/prescriptions';
 import { SbarComponent } from '../sbar/sbar';
 import { ResultComponent } from '../triage/result';
 import { TriageComponent } from '../triage/triage';
 
 @Component({
   selector: "app-encounter",
-  standalone: true, imports: [CommonModule, RouterModule, IconComponent, TriageComponent, ResultComponent, SbarComponent, PrenatalComponent],
+  standalone: true, imports: [CommonModule, RouterModule, IconComponent, TriageComponent, ResultComponent, SbarComponent, PrenatalComponent, PrescriptionsComponent],
   templateUrl: './encounter.html'
 })
 export class EncounterComponent implements OnInit, OnDestroy {
   @ViewChild(SbarComponent) sbar?: SbarComponent;
   @ViewChild(TriageComponent) triage?: TriageComponent;
+  @ViewChild(PrescriptionsComponent) prescriptions?: PrescriptionsComponent;
   encounter?: Encounter;
   @Input() encounterId?: string;
   get path() { return '/encounters/' + encodeURIComponent(this.encounterId ?? this.route.snapshot.paramMap.get('encounterId')!); }
@@ -41,6 +43,7 @@ export class EncounterComponent implements OnInit, OnDestroy {
   labels = statuses;
   panel = 'overview';
   sbarVisited = false;
+  prescriptionsVisited = false;
   private assessmentCycles = new Map<string, string>();
   error = '';
   loadError = '';
@@ -69,16 +72,23 @@ export class EncounterComponent implements OnInit, OnDestroy {
     this.panel = panel;
     if (panel === 'sbar') this.sbarVisited = true;
     if (panel === 'triage') this.triageVisited = true;
+    if (panel === 'prescriptions') this.prescriptionsVisited = true;
     if (panel === 'assessments' && !this.historyLoaded) this.loadAssessmentHistory();
   }
   @HostListener('window:beforeunload', ['$event'])
   protectReload(event: BeforeUnloadEvent) {
-    if (this.portal.session && (this.busy || this.triage?.busy || this.triage?.attempt || this.triage?.form.dirty || this.sbar?.busy || this.sbar?.hasEdits)) {
+    if (this.portal.session && (this.busy || this.triage?.busy || this.triage?.attempt || this.triage?.form.dirty ||
+        this.sbar?.busy || this.sbar?.hasEdits || this.prescriptions?.saving || this.prescriptions?.form.dirty)) {
       event.preventDefault();
       event.returnValue = '';
     }
   }
   async canLeave() {
+    if (this.prescriptions?.saving) {
+      this.show('prescriptions');
+      this.error = 'Aguarde a conclusão do registro da receita.';
+      return false;
+    }
     if (this.busy || this.triage?.busy || this.sbar?.busy || this.triage?.attempt) {
       this.show(this.triage?.busy || this.triage?.attempt ? 'triage' : this.sbar?.busy ? 'sbar' : this.panel);
       this.error = this.triage?.attempt
@@ -86,7 +96,7 @@ export class EncounterComponent implements OnInit, OnDestroy {
         : 'Conclua a operação em andamento antes de sair do atendimento.';
       return false;
     }
-    if (this.triage?.form.dirty || this.sbar?.hasEdits) return this.confirmation.discard();
+    if (this.triage?.form.dirty || this.sbar?.hasEdits || this.prescriptions?.form.dirty) return this.confirmation.discard();
     return true;
   }
   async chooseAssessment(item: Assessment) {
@@ -177,10 +187,11 @@ export class EncounterComponent implements OnInit, OnDestroy {
     });
   }
   async action(action: 'claim' | 'close') {
-    if (!this.loaded || this.busy || this.triage?.busy || this.triage?.attempt || this.sbar?.busy) return;
-    if (action === 'close' && this.triage?.form.dirty) {
+    if (!this.loaded || this.busy || this.triage?.busy || this.triage?.attempt || this.sbar?.busy || this.prescriptions?.saving) return;
+    if (action === 'close' && (this.triage?.form.dirty || this.prescriptions?.form.dirty)) {
       if (!await this.confirmation.discard()) return;
-      this.triage.discardEdits();
+      this.triage?.discardEdits();
+      this.prescriptions?.form.reset();
     }
     this.refresh?.unsubscribe();
     this.busy = true; this.error = ''; this.notice = '';

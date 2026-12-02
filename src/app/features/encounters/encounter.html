@@ -21,6 +21,10 @@
     <button *ngIf="canAssess" (click)="show('triage')" [attr.aria-pressed]="panel === 'triage'" aria-label="Triagem" title="Triagem">
       <app-icon *ngIf="embedded" name="brand"/><span [hidden]="embedded">Triagem</span>
     </button>
+    <button *ngIf="embedded && portal.unit?.canProvideTelecare" (click)="show('prescriptions')"
+      [attr.aria-pressed]="panel === 'prescriptions'" aria-label="Receitas" title="Receitas">
+      <app-icon *ngIf="embedded" name="prescription"/><span [hidden]="embedded">Receitas</span>
+    </button>
   </nav>
 </header>
 <p class="error" role="alert" *ngIf="error">{{error}}</p>
@@ -87,4 +91,5 @@
 </ng-container>
 <app-sbar *ngIf="sbarVisited && active" [hidden]="panel !== 'sbar'" [path]="draftPath"/>
 <app-prenatal *ngIf="panel === 'prenatal'" [patientId]="care.patientId" [result]="prenatalResult" [selectedCycle]="cycle" (cycleSelected)="linkCycle($event)"/>
+<app-prescriptions *ngIf="prescriptionsVisited" [hidden]="panel !== 'prescriptions'" [path]="path" [canPrescribe]="canAssess"/>
 </ng-container>

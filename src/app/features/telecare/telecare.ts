@@ -4,16 +4,32 @@ import { Component, ElementRef, HostListener, inject, InjectionToken, OnDestroy,
 import { ActivatedRoute, Router } from '@angular/router';
 import { firstValueFrom, interval, Subscription } from 'rxjs';
 import { EncounterComponent } from '../encounters/encounter';
+import { PatientPrescriptionsComponent } from '../prescriptions/patient-prescriptions';
 import { Confirmation } from '../../core/confirmation';
 import { message, Portal } from '../../core/session';
 import { IconComponent } from '../../shared/icon';
 import type { LocalTrack, RemoteParticipant, RemoteTrack, Room } from 'twilio-video';
 
 type Status = 'WAITING' | 'PREPARING' | 'READY' | 'CLOSING' | 'CLOSED' | 'CANCELLED';
-interface Consultation { id: string; status: Status; requestedAt: string; encounterId?: string | null; canJoinVideo?: boolean }
+interface Consultation {
+  id: string;
+  status: Status;
+  requestedAt: string;
+  encounterId?: string | null;
+  canJoinVideo?: boolean;
+  hasPrescriptions?: boolean;
+  videoStatusUnavailable?: boolean;
+}
 interface WaitingPatient { id: string; fullName: string; birthDate: string; requestedAt: string }
 interface VideoAccess { roomSid: string; token: string; expiresAt: string }
-interface PatientConsultationSummary { id: string; unitName: string; status: 'CLOSED' | 'CANCELLED'; requestedAt: string }
+interface PatientConsultationSummary {
+  id: string;
+  unitId: string;
+  unitName: string;
+  status: 'CLOSED' | 'CANCELLED';
+  requestedAt: string;
+  hasPrescriptions: boolean;
+}
 interface PatientConsultationHistory { consultations: PatientConsultationSummary[]; hasMore: boolean }
 
 export const LOAD_VIDEO = new InjectionToken<() => Promise<Pick<typeof import('twilio-video'), 'connect' | 'createLocalTracks'>>>(
@@ -23,9 +39,9 @@ export const LOAD_VIDEO = new InjectionToken<() => Promise<Pick<typeof import('t
 @Component({
   selector: 'app-telecare',
   standalone: true,
-  imports: [CommonModule, IconComponent, EncounterComponent],
+  imports: [CommonModule, IconComponent, EncounterComponent, PatientPrescriptionsComponent],
   templateUrl: './telecare.html',
-  styleUrls: ['./telecare.scss']
+  styleUrls: ['./telecare.scss', './telecare-patient.scss']
 })
 export class TelecareComponent implements OnInit, OnDestroy {
   @ViewChild(EncounterComponent) clinical?: EncounterComponent;

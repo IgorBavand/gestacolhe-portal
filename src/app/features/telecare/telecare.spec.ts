@@ -175,6 +175,7 @@ describe('Teleatendimento', () => {
     let status: string | null = null;
     let reportedPhysicianPresence = false;
     let physicianConnected = false;
+    let videoStatusUnavailable = false;
     const tokenPath = '/units/unit/telecare/patient/consultation/video-token';
     const request = jasmine.createSpy('request').and.callFake((_method: string, path: string) => {
       if (path.startsWith('/telecare/patient/history?')) {
@@ -182,14 +183,23 @@ describe('Teleatendimento', () => {
         return of({ hasMore: !nextPage, consultations: [{
           id: nextPage ? 'older-consultation' : 'completed-consultation',
           status: nextPage ? 'CANCELLED' : 'CLOSED',
+          unitId: 'unit',
           unitName: nextPage ? 'Unidade de referência' : 'Unidade de teste',
+          hasPrescriptions: !nextPage,
           requestedAt: '2025-11-28T12:00:00Z'
         }] });
+      }
+      if (path === '/units/unit/telecare/patient/completed-consultation/prescriptions') {
+        return of([{
+          id: 'prescription', issuedAt: '2025-11-28T12:00:00Z',
+          medication: { medicine: 'Medicamento sintético', strength: 'Apresentação de teste' }
+        }]);
       }
       if (path === tokenPath) return physicianConnected
         ? of({ token: 'patient-token', roomSid: 'room-sid' })
         : throwError(() => new HttpErrorResponse({ status: 409 }));
-      return of(status ? { id: 'consultation', status, canJoinVideo: reportedPhysicianPresence } : null);
+      if (path === '/units/unit/telecare/patient/consultation/cancel') status = 'CLOSED';
+      return of(status ? { id: 'consultation', status, canJoinVideo: reportedPhysicianPresence, videoStatusUnavailable } : null);
     });
     const room = { participants: new Map(), on: jasmine.createSpy('on'),
       removeAllListeners: jasmine.createSpy('removeAllListeners'), disconnect: jasmine.createSpy('disconnect') };
@@ -228,6 +238,9 @@ describe('Teleatendimento', () => {
     expect(page.querySelector('h1')?.textContent).toBe('Portal da gestante');
     const history = page.querySelector('.patient-history')!;
     expect(history.textContent).toContain('Concluída');
+    history.querySelector<HTMLButtonElement>('app-patient-prescriptions button')!.click();
+    fixture.detectChanges();
+    expect(history.querySelector('[aria-label="Baixar PDF de Medicamento sintético"]')).not.toBeNull();
     history.querySelectorAll<HTMLButtonElement>('nav button')[1].click();
     fixture.detectChanges();
     expect(history.textContent).toContain('Unidade de referência');
@@ -245,6 +258,7 @@ describe('Teleatendimento', () => {
     await fixture.componentInstance.refresh();
     fixture.detectChanges();
     expect(page.textContent).toContain('O médico está preparando a sala.');
+    expect(urgentCare.textContent).toContain('Sair da espera');
     expect(dialog.open).toBeFalse();
     expect(joinButton()).toBeNull();
     status = 'READY';
@@ -277,9 +291,16 @@ describe('Teleatendimento', () => {
     expect(videoPanel.hidden).toBeFalse();
     expect(tone.start).toHaveBeenCalledTimes(3);
     await new Promise(resolve => setTimeout(resolve, 0));
-    status = 'CLOSED';
+    fixture.componentInstance.disconnect();
+    videoStatusUnavailable = true;
     await fixture.componentInstance.refresh();
     fixture.detectChanges();
+    expect(urgentCare.textContent).toContain('O serviço de vídeo está temporariamente indisponível.');
+    const leave = Array.from(urgentCare.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Sair da espera')!;
+    leave.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(request).toHaveBeenCalledWith('POST', '/units/unit/telecare/patient/consultation/cancel');
     expect(videoPanel.hidden).toBeTrue();
     expect(urgentCare.textContent).toContain('A sala foi encerrada.');
     const queueAgain = Array.from(urgentCare.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Entrar na fila');
