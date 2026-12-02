@@ -9,13 +9,27 @@ import { DemoApi } from './demo';
 interface Oidc { clientId: string; authorizationEndpoint: string; tokenEndpoint: string; endSessionEndpoint?: string; scope?: string }
 interface Config { apiBase: string; oidc: Oidc | null; demo: boolean }
 interface LoginTransaction { state: string; verifier: string; startedAt: number; destination?: string }
+const patientSwitchKey = 'gestacolhe.oidc.switch-patient';
 const transactionKey = 'gestacolhe.oidc.transaction';
 const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+
+// The ID token supplies a display label. Patient access is decided by the API.
+function accountLabel(idToken: string): string {
+  try {
+    const payload = idToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const bytes = Uint8Array.from(atob(payload), char => char.charCodeAt(0));
+    const claims: { preferred_username?: unknown; email?: unknown } = JSON.parse(new TextDecoder().decode(bytes));
+    const label = claims.preferred_username || claims.email;
+    return typeof label === 'string' ? label : '';
+  } catch { return ''; }
+}
 
 @Injectable({ providedIn: 'root' })
 export class Portal {
   config: Config | null = null;
   session: Session | null = null;
+  patientAccountUnlinked = false;
+  unlinkedAccountLabel = '';
   patientUnits: { id: string; name: string }[] | null = null;
   unit: Unit | null = null;
   queueFilter = { status: 'WAITING' as Status, offset: 0 };
@@ -42,7 +56,13 @@ export class Portal {
     try {
       this.config = await firstValueFrom(this.http.get<Config>('assets/portal-config.json'));
       const locationUrl = new URL(location.href);
-      if (!locationUrl.searchParams.has('code') && !locationUrl.searchParams.has('error')) return;
+      if (!locationUrl.searchParams.has('code') && !locationUrl.searchParams.has('error')) {
+        if (locationUrl.href === this.redirectUri && sessionStorage.getItem(patientSwitchKey) === '1') {
+          sessionStorage.removeItem(patientSwitchKey);
+          await this.login(true);
+        }
+        return;
+      }
       history.replaceState(null, '', this.redirectUri);
       const raw = sessionStorage.getItem(transactionKey);
       sessionStorage.removeItem(transactionKey);
@@ -64,7 +84,14 @@ export class Portal {
       this.destination = internalDestination(transaction.destination);
       if (this.destination === '/teleatendimento/paciente') {
         const units = await firstValueFrom(this.request<{ id: string; name: string }[]>('GET', '/telecare/patient/units'));
-        if (!units.length) throw new Error('Sua conta ainda precisa ser vinculada à unidade de atendimento.');
+        if (!Array.isArray(units)) throw new Error('Não foi possível consultar as unidades vinculadas à sua conta.');
+        if (!units.length) {
+          this.patientAccountUnlinked = true;
+          this.unlinkedAccountLabel = accountLabel(this.idToken);
+          this.error = 'A conta usada não tem vínculo de paciente. Troque para a conta vinculada ao cadastro ou solicite o vínculo à unidade.';
+          this.token = '';
+          return;
+        }
         this.patientUnits = units;
         this.destination = undefined;
         await this.router.navigateByUrl('/teleatendimento/paciente');
@@ -82,6 +109,11 @@ export class Portal {
   }
 
   async login(patient = false) {
+    if (patient && this.patientAccountUnlinked && this.config?.oidc?.endSessionEndpoint) {
+      sessionStorage.setItem(patientSwitchKey, '1');
+      this.logout();
+      return;
+    }
     if (patient) this.rememberDestination('/teleatendimento/paciente');
     else if (this.patientDestination) this.destination = undefined;
     const oidc = this.config?.oidc;
@@ -95,6 +127,7 @@ export class Portal {
       Object.entries({ client_id: oidc.clientId, redirect_uri: this.redirectUri, response_type: 'code',
         scope: oidc.scope || 'openid profile', state, code_challenge_method: 'S256', code_challenge: base64url(new Uint8Array(hash))
       }).forEach(([key, value]) => url.searchParams.set(key, value));
+      if (patient) url.searchParams.set('prompt', 'login');
       location.assign(url.href);
     } catch { this.error = 'Não foi possível iniciar a autenticação. Use uma conexão segura.'; }
   }
@@ -152,6 +185,8 @@ export class Portal {
     this.clearContext();
     this.session = null;
     this.patientUnits = null;
+    this.patientAccountUnlinked = false;
+    this.unlinkedAccountLabel = '';
     this.demo = null;
     this.token = '';
     this.idToken = '';

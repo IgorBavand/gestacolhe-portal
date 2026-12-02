@@ -24,6 +24,13 @@
   system.addEventListener('change', apply);
 
   document.addEventListener('DOMContentLoaded', () => {
+    const resetLogin = document.getElementById('reset-login');
+    if (resetLogin) {
+      resetLogin.textContent = 'Trocar conta';
+      resetLogin.title = 'Trocar conta';
+      resetLogin.setAttribute('aria-label', 'Trocar conta');
+    }
+
     const panel = document.querySelector('.login-pf-page .card-pf');
     if (!panel) return;
 

@@ -16,12 +16,15 @@ import { IconComponent } from '../shared/icon';
       </div>
       <div class="access-panel">
         <p *ngIf="portal.busy || portal.changingUnit" role="status">Carregando acesso…</p>
-        <p *ngIf="portal.error" class="error" role="alert">{{portal.error}}</p>
+        <div *ngIf="portal.error" class="error" role="alert">
+          {{portal.error}}
+          <div *ngIf="portal.unlinkedAccountLabel">Conta autenticada <strong>{{portal.unlinkedAccountLabel}}</strong></div>
+        </div>
         <ng-container *ngIf="!portal.busy && !portal.session && !portal.patientUnits">
           <h2>{{portal.expired ? 'Sua sessão expirou' : 'Acesse o portal'}}</h2>
           <p>Use sua conta institucional para acessar sua unidade ou entrar como paciente para atendimento por vídeo.</p>
           <button class="primary" (click)="portal.login()"><app-icon name="lock"/>{{portal.expired && !portal.patientDestination ? 'Entrar novamente como profissional' : 'Entrar com conta institucional'}}</button>
-          <button type="button" (click)="portal.login(true)"><app-icon name="users"/>{{portal.expired && portal.patientDestination ? 'Entrar novamente como paciente' : 'Entrar como paciente'}}</button>
+          <button type="button" (click)="portal.login(true)"><app-icon name="users"/>{{portal.patientAccountUnlinked ? 'Trocar conta' : portal.expired && portal.patientDestination ? 'Entrar novamente como paciente' : 'Entrar como paciente'}}</button>
           <div class="demo-access" *ngIf="portal.config?.demo">
             <h3>Demonstração</h3>
             <p>Explore o fluxo com dados sintéticos.</p>

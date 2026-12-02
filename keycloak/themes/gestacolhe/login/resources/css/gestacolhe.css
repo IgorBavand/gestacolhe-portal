@@ -230,3 +230,10 @@ body :focus-visible {
   background: #4b282c;
   color: #ffd1d4;
 }
+
+#reset-login {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: .5rem;
+}
