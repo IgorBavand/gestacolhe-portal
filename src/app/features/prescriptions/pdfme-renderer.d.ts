@@ -1,19 +1,34 @@
-interface PdfTextField {
+interface PdfField {
   name: string;
-  type: 'text';
   position: { x: number; y: number };
   width: number;
   height: number;
+  readOnly?: boolean;
+  content?: string;
+}
+
+export interface PdfTextField extends PdfField {
+  type: 'text';
   fontSize: number;
   fontColor: string;
   lineHeight: number;
-  readOnly?: boolean;
-  content?: string;
+  backgroundColor?: string;
+  padding?: { top: number; right: number; bottom: number; left: number };
+  dynamicFontSize?: { min: number; max: number; fit: 'vertical' };
   overflow?: 'expand';
 }
 
+interface PdfImageField extends PdfField {
+  type: 'image';
+}
+
 export interface PdfTemplate {
-  basePdf: { width: number; height: number; padding: [number, number, number, number]; staticSchema?: PdfTextField[] };
+  basePdf: {
+    width: number;
+    height: number;
+    padding: [number, number, number, number];
+    staticSchema?: (PdfTextField | PdfImageField)[];
+  };
   schemas: PdfTextField[][];
 }
 
