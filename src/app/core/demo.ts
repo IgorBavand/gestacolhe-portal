@@ -99,6 +99,12 @@ export class DemoApi {
     if (!encounter) this.fail(404);
     const triages = this.assessments.get(id) || [];
     if (!action) return { encounter: { ...encounter }, triages: triages.slice(offset, offset + limit) };
+    if (method === 'GET' && action === 'assessment-history') {
+      return encounters.filter(item => item.id !== id && item.patientId === encounter.patientId)
+        .flatMap(item => this.assessments.get(item.id) || [])
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
+        .slice(offset, offset + limit);
+    }
     if (action === 'claim') {
       if (encounter.status !== 'WAITING' && !(encounter.status === 'IN_TRIAGE' && encounter.assignedTo === this.actor.id)) this.fail(409);
       Object.assign(encounter, { status: 'IN_TRIAGE', assignedTo: this.actor.id, version: encounter.version + 1 });

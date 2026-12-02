@@ -31,6 +31,13 @@ export class EncounterComponent implements OnInit, OnDestroy {
   patient?: Patient;
   assessments: Assessment[] = [];
   active?: Assessment;
+  previousAssessments: Assessment[] = [];
+  previousAssessment?: Assessment;
+  historyOffset = 0;
+  historyBusy = false;
+  historyError = '';
+  private historyLoaded = false;
+  private historyRequest?: Subscription;
   labels = statuses;
   panel = 'overview';
   sbarVisited = false;
@@ -62,6 +69,7 @@ export class EncounterComponent implements OnInit, OnDestroy {
     this.panel = panel;
     if (panel === 'sbar') this.sbarVisited = true;
     if (panel === 'triage') this.triageVisited = true;
+    if (panel === 'assessments' && !this.historyLoaded) this.loadAssessmentHistory();
   }
   @HostListener('window:beforeunload', ['$event'])
   protectReload(event: BeforeUnloadEvent) {
@@ -90,7 +98,37 @@ export class EncounterComponent implements OnInit, OnDestroy {
   reviewNews() { this.load(0); }
   trackAssessment(_index: number, assessment: Assessment) { return assessment.id; }
 
-  ngOnDestroy() { this.refresh?.unsubscribe(); this.tasks.unsubscribe(); }
+  loadAssessmentHistory(offset = this.historyOffset) {
+    if (!this.encounter || this.historyBusy) return;
+    this.historyBusy = true;
+    this.historyError = '';
+    this.historyRequest = this.portal.records<Assessment[]>('GET',
+      this.path + '/assessment-history?limit=' + this.limit + '&offset=' + offset).subscribe({
+      next: assessments => {
+        this.previousAssessments = assessments;
+        this.previousAssessment = undefined;
+        this.historyOffset = offset;
+        this.historyLoaded = true;
+        this.historyBusy = false;
+      },
+      error: error => {
+        this.historyError = message(error);
+        this.historyBusy = false;
+        if (error.status === 403 || error.status === 404) {
+          this.previousAssessments = [];
+          this.previousAssessment = undefined;
+          this.historyLoaded = false;
+          this.historyOffset = 0;
+        }
+      }
+    });
+  }
+
+  ngOnDestroy() {
+    this.refresh?.unsubscribe();
+    this.historyRequest?.unsubscribe();
+    this.tasks.unsubscribe();
+  }
   load(offset = this.offset, automatic = false) {
     if (automatic && this.refresh && !this.refresh.closed) return;
     this.refresh?.unsubscribe();
@@ -106,6 +144,7 @@ export class EncounterComponent implements OnInit, OnDestroy {
         }
         this.encounter = data.encounter;
         if (initial && this.embedded && this.canAssess && data.encounter.status === 'IN_TRIAGE') this.show('triage');
+        if (initial && this.panel === 'assessments') this.loadAssessmentHistory();
         this.assessments = data.triages;
         if (!this.active) this.active = data.triages[0];
         if (!this.patientRequestStarted) {
@@ -124,6 +163,12 @@ export class EncounterComponent implements OnInit, OnDestroy {
           this.active = undefined;
           this.savedAssessment = undefined;
           this.assessments = [];
+          this.historyRequest?.unsubscribe();
+          this.previousAssessments = [];
+          this.previousAssessment = undefined;
+          this.historyOffset = 0;
+          this.historyBusy = false;
+          this.historyLoaded = false;
           this.assessmentCycles.clear();
           this.cycle = '';
           this.loaded = false;
@@ -165,7 +210,7 @@ export class EncounterComponent implements OnInit, OnDestroy {
     this.assessments = [assessment, ...this.assessments.filter(item => item.id !== assessment.id)];
     this.savedAssessment = assessment;
     this.notice = '';
-    this.panel = 'assessments';
+    this.show('assessments');
     this.load();
     requestAnimationFrame(() => this.host.nativeElement.querySelector<HTMLElement>('[data-saved-result] h2')?.focus());
   }

@@ -50,8 +50,8 @@
 <app-triage *ngIf="triageVisited" [canRegister]="canAssess" [hidden]="panel !== 'triage'" [path]="path" [cycle]="cycle" (saved)="saved($event.assessment, $event.cycle)"/>
 <ng-container *ngIf="panel === 'assessments' || panel === 'sbar'">
   <section class="panel stack">
-    <h2>Avaliações registradas</h2>
-    <p *ngIf="!assessments.length">Nenhuma avaliação nesta página.</p>
+    <h2>Avaliações deste atendimento</h2>
+    <p *ngIf="!assessments.length">Nenhuma avaliação deste atendimento nesta página.</p>
     <div class="inline" *ngIf="assessments.length">
       <button *ngFor="let item of assessments; trackBy: trackAssessment" [attr.aria-pressed]="item.id === active?.id" (click)="chooseAssessment(item)">{{item.createdAt | date:'dd/MM/yyyy, HH:mm:ss'}}</button>
     </div>
@@ -63,6 +63,27 @@
   </ng-container>
   <app-result [attr.data-saved-result]="savedAssessment && savedAssessment.id === active?.id ? '' : null"
     [result]="active?.result" [decision]="active?.decision" [reason]="active?.decisionReason"/>
+</ng-container>
+<ng-container *ngIf="panel === 'assessments'">
+  <section class="panel stack" aria-labelledby="assessment-history">
+    <h2 id="assessment-history">Avaliações de outros atendimentos</h2>
+    <p *ngIf="historyBusy" role="status">Carregando histórico de avaliações…</p>
+    <p *ngIf="historyError" class="error" role="alert">{{historyError}}
+      <button type="button" (click)="loadAssessmentHistory()">Atualizar histórico</button>
+    </p>
+    <p *ngIf="!historyBusy && !historyError && !previousAssessments.length">Nenhuma avaliação anterior nesta página.</p>
+    <div class="inline" *ngIf="previousAssessments.length">
+      <button type="button" *ngFor="let item of previousAssessments; trackBy: trackAssessment"
+        [attr.aria-pressed]="item.id === previousAssessment?.id" (click)="previousAssessment = item">
+        {{item.createdAt | date:'dd/MM/yyyy, HH:mm:ss'}}
+      </button>
+    </div>
+    <div class="inline" *ngIf="historyOffset || previousAssessments.length === limit">
+      <button type="button" [disabled]="historyBusy || !historyOffset" (click)="loadAssessmentHistory(historyOffset - limit)">Anterior</button>
+      <button type="button" [disabled]="historyBusy || previousAssessments.length < limit" (click)="loadAssessmentHistory(historyOffset + limit)">Próxima</button>
+    </div>
+  </section>
+  <app-result *ngIf="previousAssessment as item" [result]="item.result" [decision]="item.decision" [reason]="item.decisionReason"/>
 </ng-container>
 <app-sbar *ngIf="sbarVisited && active" [hidden]="panel !== 'sbar'" [path]="draftPath"/>
 <app-prenatal *ngIf="panel === 'prenatal'" [patientId]="care.patientId" [result]="prenatalResult" [selectedCycle]="cycle" (cycleSelected)="linkCycle($event)"/>

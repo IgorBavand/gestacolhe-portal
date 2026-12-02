@@ -55,6 +55,13 @@ describe('Teleatendimento', () => {
       throw new Error('Unexpected telecare request: ' + path);
     });
     const records = jasmine.createSpy('records').and.callFake((_method: string, path: string) => {
+      if (path.startsWith('/encounters/encounter/assessment-history?')) return of([{
+        id: 'previous-assessment', createdAt: '2025-12-01T12:00:00Z',
+        result: {
+          classificacaoRisco: { cor: 'VERDE', justificativa: 'Resultado da consulta anterior', dadosClinicosAusentes: [] },
+          sinaisAlerta: [], datacao: {}, statusProcessamentoIa: 'INDISPONIVEL'
+        }
+      }]);
       if (path.startsWith('/encounters/encounter?')) return of({
         encounter: { id: 'encounter', patientId: 'patient', assignedTo: 'clinician', version: 0, status: 'IN_TRIAGE' },
         triages: []
@@ -120,6 +127,16 @@ describe('Teleatendimento', () => {
     const clinical = fixture.debugElement.query(By.directive(EncounterComponent)).componentInstance as EncounterComponent;
     expect(clinical.panel).toBe('triage');
     clinical.triage!.form.controls.complaint.setValue('Queixa sintética ainda em edição');
+    page.querySelector<HTMLButtonElement>('button[aria-label="Avaliações"]')!.click();
+    fixture.detectChanges();
+    expect(clinical.assessments).toEqual([]);
+    const history = page.querySelector('[aria-labelledby="assessment-history"]')!;
+    history.querySelector('button')!.click();
+    fixture.detectChanges();
+    expect(page.textContent).toContain('Resultado da consulta anterior');
+    expect(clinical.active).toBeUndefined();
+    clinical.show('triage');
+    fixture.detectChanges();
     expect(sdk.connect).toHaveBeenCalledWith('test-video-token', jasmine.objectContaining({ name: 'room-sid' }));
     expect(page.querySelector('.call-column .video-stage video')).toBe(video);
     expect(page.querySelector('.clinical-column textarea')).toBeTruthy();
