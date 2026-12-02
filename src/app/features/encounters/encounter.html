@@ -6,11 +6,21 @@
     <span *ngIf="encounter as care" class="badge" [attr.data-status]="care.status"><span class="status-dot"></span>{{labels[care.status]}}</span>
   </div>
   <nav class="tabs" aria-label="Seções do atendimento">
-    <button (click)="show('overview')" [attr.aria-pressed]="panel === 'overview'">Visão geral</button>
-    <button (click)="show('assessments')" [attr.aria-pressed]="panel === 'assessments'">Avaliações</button>
-    <button (click)="show('sbar')" [attr.aria-pressed]="panel === 'sbar'">SBAR</button>
-    <button (click)="show('prenatal')" [attr.aria-pressed]="panel === 'prenatal'">Pré-natal</button>
-    <button *ngIf="canAssess" (click)="show('triage')" [attr.aria-pressed]="panel === 'triage'">Triagem</button>
+    <button (click)="show('overview')" [attr.aria-pressed]="panel === 'overview'" aria-label="Visão geral" title="Visão geral">
+      <app-icon *ngIf="embedded" name="document"/><span [hidden]="embedded">Visão geral</span>
+    </button>
+    <button (click)="show('assessments')" [attr.aria-pressed]="panel === 'assessments'" aria-label="Avaliações" title="Avaliações">
+      <app-icon *ngIf="embedded" name="clipboard"/><span [hidden]="embedded">Avaliações</span>
+    </button>
+    <button (click)="show('sbar')" [attr.aria-pressed]="panel === 'sbar'" aria-label="SBAR" title="SBAR">
+      <app-icon *ngIf="embedded" name="message-square"/><span [hidden]="embedded">SBAR</span>
+    </button>
+    <button (click)="show('prenatal')" [attr.aria-pressed]="panel === 'prenatal'" aria-label="Pré-natal" title="Pré-natal">
+      <app-icon *ngIf="embedded" name="calendar"/><span [hidden]="embedded">Pré-natal</span>
+    </button>
+    <button *ngIf="canAssess" (click)="show('triage')" [attr.aria-pressed]="panel === 'triage'" aria-label="Triagem" title="Triagem">
+      <app-icon *ngIf="embedded" name="brand"/><span [hidden]="embedded">Triagem</span>
+    </button>
   </nav>
 </header>
 <p class="error" role="alert" *ngIf="error">{{error}}</p>

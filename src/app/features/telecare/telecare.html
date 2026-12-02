@@ -24,10 +24,24 @@
         </div>
       </div>
       <div *ngIf="room || consultation?.status === 'READY'" class="inline">
-        <button type="button" aria-label="Microfone" [attr.aria-pressed]="microphone" [disabled]="busy || changingMedia" (click)="toggleMedia('audio')">Microfone {{microphone ? 'ligado' : 'desligado'}}</button>
-        <button type="button" aria-label="Câmera" [attr.aria-pressed]="camera" [disabled]="busy || changingMedia" (click)="toggleMedia('video')">Câmera {{camera ? 'ligada' : 'desligada'}}</button>
-        <button type="button" *ngIf="room && playbackBlocked" (click)="resumePlayback()">Reproduzir áudio e vídeo</button>
-        <button *ngIf="room" type="button" (click)="disconnect()">Sair do vídeo</button>
+        <button type="button" aria-label="Microfone" [title]="microphone ? 'Desligar microfone' : 'Ligar microfone'"
+          [attr.aria-pressed]="microphone" [disabled]="busy || changingMedia" (click)="toggleMedia('audio')">
+          <app-icon *ngIf="inClinicalWorkspace; else microphoneText" [name]="microphone ? 'microphone' : 'microphone-off'"/>
+          <ng-template #microphoneText>Microfone {{microphone ? 'ligado' : 'desligado'}}</ng-template>
+        </button>
+        <button type="button" aria-label="Câmera" [title]="camera ? 'Desligar câmera' : 'Ligar câmera'"
+          [attr.aria-pressed]="camera" [disabled]="busy || changingMedia" (click)="toggleMedia('video')">
+          <app-icon *ngIf="inClinicalWorkspace; else cameraText" [name]="camera ? 'video' : 'video-off'"/>
+          <ng-template #cameraText>Câmera {{camera ? 'ligada' : 'desligada'}}</ng-template>
+        </button>
+        <button type="button" *ngIf="room && playbackBlocked" aria-label="Reproduzir áudio e vídeo" title="Reproduzir áudio e vídeo" (click)="resumePlayback()">
+          <app-icon *ngIf="inClinicalWorkspace" name="play"/><span [hidden]="inClinicalWorkspace">Reproduzir áudio e vídeo</span>
+        </button>
+        <button *ngIf="room && !physician" type="button" (click)="disconnect()">Sair do vídeo</button>
+        <button *ngIf="physician && consultation?.status === 'READY'" type="button" aria-label="Encerrar sala"
+          title="Encerrar sala" [disabled]="busy" (click)="action('close')">
+          <app-icon *ngIf="inClinicalWorkspace" name="hangup"/><span [hidden]="inClinicalWorkspace">Encerrar sala</span>
+        </button>
       </div>
     </section>
 
@@ -42,7 +56,11 @@
       </label>
       <p *ngIf="!inClinicalWorkspace && selectedUnitName as name"><app-icon name="building"/> {{name}}</p>
       <p *ngIf="error" class="error" role="alert">{{error}}</p>
-      <p *ngIf="statusError" class="error" role="alert">{{statusError}} <button type="button" [disabled]="busy" (click)="refresh()">Atualizar estado</button></p>
+      <p *ngIf="statusError" class="error" role="alert">{{statusError}}
+        <button type="button" aria-label="Atualizar estado" title="Atualizar estado" [disabled]="busy" (click)="refresh()">
+          <app-icon *ngIf="inClinicalWorkspace" name="refresh"/><span [hidden]="inClinicalWorkspace">Atualizar estado</span>
+        </button>
+      </p>
       <p *ngIf="physician && !inClinicalWorkspace && queueError" class="error" role="alert">{{queueError}}
         <button type="button" [disabled]="busy" (click)="refresh()">Atualizar fila de vídeo</button>
       </p>
@@ -69,21 +87,24 @@
         <ng-container *ngSwitchCase="'READY'">
           <p *ngIf="!inClinicalWorkspace" role="status">{{room ? (peerConnected ? 'Chamada em andamento.' : 'Aguardando a outra pessoa na sala.') : canJoinVideo ? 'Sala disponível.' : 'A entrada será liberada quando o médico estiver na sala.'}}</p>
           <div class="inline">
-            <button *ngIf="!room" type="button" class="primary" [disabled]="busy" (click)="connect()">Entrar na videochamada</button>
-            <button *ngIf="physician" type="button" [disabled]="busy" (click)="action('close')">Encerrar sala</button>
+            <button *ngIf="!room" type="button" class="primary" aria-label="Entrar na videochamada" title="Entrar na videochamada" [disabled]="busy" (click)="connect()">
+              <app-icon *ngIf="inClinicalWorkspace" name="video"/><span [hidden]="inClinicalWorkspace">Entrar na videochamada</span>
+            </button>
           </div>
         </ng-container>
         <ng-container *ngSwitchCase="'CLOSING'">
           <p role="status">Encerramento da sala em andamento.</p>
-          <div><button *ngIf="physician" type="button" [disabled]="busy" (click)="action('close')">Concluir encerramento</button></div>
+          <div><button *ngIf="physician" type="button" aria-label="Concluir encerramento" title="Concluir encerramento" [disabled]="busy" (click)="action('close')">
+            <app-icon *ngIf="inClinicalWorkspace" name="check"/><span [hidden]="inClinicalWorkspace">Concluir encerramento</span>
+          </button></div>
         </ng-container>
         <p *ngSwitchCase="'CLOSED'" role="status">A sala foi encerrada.</p>
         <p *ngSwitchCase="'CANCELLED'" role="status">O atendimento foi cancelado.</p>
       </ng-container>
       <p *ngIf="connectionNote" role="status">{{connectionNote}}</p>
       <div *ngIf="canReturnToVideoQueue">
-        <button type="button" [disabled]="busy" (click)="returnToVideoQueue()">
-          <app-icon name="back"/>Voltar à fila de vídeo
+        <button type="button" aria-label="Voltar à fila de vídeo" title="Voltar à fila de vídeo" [disabled]="busy" (click)="returnToVideoQueue()">
+          <app-icon name="back"/>
         </button>
       </div>
       <ng-container *ngIf="!inClinicalWorkspace && unitId && (!consultation || consultation.status === 'CLOSED' || consultation.status === 'CANCELLED')">

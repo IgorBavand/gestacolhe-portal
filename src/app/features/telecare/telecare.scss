@@ -41,6 +41,7 @@
 .with-record h1 { font-size: clamp(1.15rem, 2vw, 1.6rem); }
 .with-record .video-stage { flex: 1; min-height: 5rem; aspect-ratio: auto; }
 .with-record .call-column > .call-status { gap: .5rem; margin-top: .65rem; }
+.with-record .call-column button { min-width: 44px; padding-inline: .65rem; }
 .call-status-title { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 .clinical-column { overflow: auto; padding: 0 clamp(.75rem, 2vw, 1.5rem) 1rem; }
 

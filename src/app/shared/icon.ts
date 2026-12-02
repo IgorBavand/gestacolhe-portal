@@ -4,6 +4,11 @@ const paths: Record<string, string> = {
   sun: 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42',
   moon: 'M20.9 13.35A9 9 0 1 1 10.65 3.1a7 7 0 0 0 10.25 10.25Z',
   video: 'M15 8l6-3v14l-6-3M5 5h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z',
+  'video-off': 'm3 3 18 18M9 5h4a2 2 0 0 1 2 2v4m0-3 6-3v10M3 8v9a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2',
+  microphone: 'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 10v1a7 7 0 0 0 14 0v-1m-7 8v4m-4 0h8',
+  'microphone-off': 'm3 3 18 18M9 5a3 3 0 0 1 6 0v6m-6-1v1a3 3 0 0 0 4 3m-8-4v1a7 7 0 0 0 12 5m2-4v-2m-7 8v4m-4 0h8',
+  play: 'm8 5 12 7-12 7Z',
+  hangup: 'M3 14c0-3 4-5 9-5s9 2 9 5v2h-5l-1-3H9l-1 3H3Z',
   brand: 'M3 12h4l3-7 4 14 3-7h4',
   queue: 'M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1',
   users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm4-4a4 4 0 0 1 0 8',
@@ -25,6 +30,8 @@ const paths: Record<string, string> = {
   help: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9 9a3 3 0 1 1 4 2.8c-1 .4-1 1-1 2.2m0 3h.01',
   sparkles: 'M9 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5Zm10 10 1 3 3 1-3 1-1 3-1-3-3-1 3-1 1-3Z',
   clipboard: 'M9 3h6v4H9zM9 5H5v16h14V5h-4M9 12h6m-6 4h6',
+  document: 'M6 3h8l4 4v14H6ZM14 3v5h4M9 12h6m-6 4h6',
+  'message-square': 'M4 4h16v12H9l-5 4Zm4 5h8m-8 3h5',
   calendar: 'M4 6h16v15H4zM4 10h16M8 3v5m8-5v5',
   search: 'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-2 4 6 6'
 };

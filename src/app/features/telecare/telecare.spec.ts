@@ -12,7 +12,7 @@ describe('Teleatendimento', () => {
   const consultation = { id: 'consultation', status: 'READY', requestedAt: '2026-01-01T12:00:00Z', encounterId: 'encounter' };
   const unit = { id: 'unit', name: 'Unidade de teste', role: 'CLINICIAN', canProvideTelecare: true };
 
-  it('opens the clinical workspace on joining and preserves the editor after leaving or closing the call', async () => {
+  it('opens the clinical workspace on joining and closes the call with one control while preserving the editor', async () => {
     const video = document.createElement('video');
     spyOn(video, 'play').and.resolveTo();
     const remoteTrack = {
@@ -125,13 +125,18 @@ describe('Teleatendimento', () => {
     expect(page.querySelector('.clinical-column textarea')).toBeTruthy();
     expect(component.peerVideo).toBeTrue();
 
-    component.disconnect();
+    const closeButtons = page.querySelectorAll<HTMLButtonElement>('button[aria-label="Encerrar sala"]');
+    expect(closeButtons.length).toBe(1);
+    expect(closeButtons[0].querySelector('app-icon')).not.toBeNull();
+    expect(Array.from(page.querySelectorAll('button')).some(button => button.textContent?.trim() === 'Sair do vídeo')).toBeFalse();
+    closeButtons[0].click();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(request).toHaveBeenCalledWith('POST', '/units/unit/telecare/physician/consultation/close');
     expect(stop).toHaveBeenCalled();
     expect(room.disconnect).toHaveBeenCalled();
     expect(video.isConnected).toBeFalse();
-    expect(component.consultation?.status).toBe('READY');
-    await component.action('close');
-    fixture.detectChanges();
     expect(component.consultation?.status).toBe('CLOSED');
     expect(component.clinical).toBe(clinical);
     expect(clinical.triage?.form.controls.complaint.value).toBe('Queixa sintética ainda em edição');

@@ -124,6 +124,7 @@ legend { padding: 0 .3rem; font-weight: 720; }
 .encounter-header { position: sticky; top: 0; z-index: 1; background: var(--color-canvas); padding-top: .4rem; margin-bottom: 1rem; }
 .encounter-header .page-heading { margin: .7rem 0; }
 .encounter-header .tabs { padding-inline: 0; }
+.embedded-encounter .tabs button { min-width: 44px; padding-inline: .65rem; }
 .back-link { background: transparent; }
 .preserve-text { white-space: pre-wrap; }
 .prenatal-group { padding: .65rem; background: #f5f8f7; border-radius: .5rem; }
