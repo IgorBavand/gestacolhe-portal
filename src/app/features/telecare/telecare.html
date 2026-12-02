@@ -1,13 +1,33 @@
-<header class="page-heading" *ngIf="!inClinicalWorkspace">
+<header class="page-heading" *ngIf="physician && !inClinicalWorkspace">
   <div>
-    <h1>{{physician ? 'Teleatendimento' : 'Seu atendimento por vídeo'}}</h1>
-    <p *ngIf="!consultation?.encounterId">{{physician ? 'Selecione uma paciente na fila da sua unidade.' : 'Entre na fila e aguarde a liberação da sala pelo médico.'}}</p>
+    <h1>Teleatendimento</h1>
+    <p *ngIf="!consultation?.encounterId">Selecione uma paciente na fila da sua unidade.</p>
   </div>
-  <button type="button" *ngIf="!physician" (click)="portal.logout()"><app-icon name="logout"/>Sair</button>
 </header>
 
-<div class="telecare-layout" [class.with-record]="inClinicalWorkspace" [class.call-setup]="physician && !inClinicalWorkspace">
-  <div class="call-column">
+<header *ngIf="!physician" class="patient-heading">
+  <div class="patient-brand">
+    <span class="brand-mark"><app-icon name="brand"/></span>
+    <div><strong>Gestacolhe</strong><small>Acolhimento obstétrico</small></div>
+  </div>
+  <button type="button" (click)="portal.logout()"><app-icon name="logout"/>Sair</button>
+  <div class="patient-intro">
+    <h1>Portal da gestante</h1>
+    <p>Solicite atendimento por vídeo e acompanhe seu histórico de consultas.</p>
+  </div>
+</header>
+
+<button *ngIf="!physician && !room" type="button" class="urgent-care-banner"
+  aria-controls="patient-urgent-care" [attr.aria-expanded]="urgentCareOpen" [disabled]="busy"
+  (click)="urgentCareOpen = !urgentCareOpen">
+  <span class="urgent-care-icon"><app-icon name="alert"/></span>
+  <span>{{urgentCareOpen ? 'Ocultar atendimento de urgência' : 'Entrar em atendimento de urgência'}}</span>
+  <app-icon class="urgent-care-chevron" name="chevron"/>
+</button>
+
+<div class="telecare-layout" [class.with-record]="inClinicalWorkspace" [class.call-setup]="physician && !inClinicalWorkspace"
+  [class.patient-dashboard]="!physician && urgentCareOpen && !room" [class.patient-in-call]="!physician && !!room">
+  <div class="call-column" [attr.id]="physician ? null : 'patient-urgent-care'" [hidden]="!physician && !urgentCareOpen">
     <section class="panel stack call-video" [hidden]="!consultation?.encounterId && !room && consultation?.status !== 'READY'" aria-labelledby="video-heading">
       <h1 *ngIf="inClinicalWorkspace; else videoTitle" id="video-heading">Atendimento por vídeo</h1>
       <ng-template #videoTitle><h2 id="video-heading"><app-icon name="video"/> Videochamada</h2></ng-template>
@@ -46,7 +66,9 @@
     </section>
 
     <section class="panel stack call-status" aria-labelledby="telecare-status">
-      <h2 id="telecare-status" [class.call-status-title]="inClinicalWorkspace">Situação do atendimento</h2>
+      <h2 id="telecare-status" [class.call-status-title]="inClinicalWorkspace">
+        <app-icon *ngIf="!physician" name="video"/>{{physician ? 'Situação do atendimento' : 'Atendimento por vídeo'}}
+      </h2>
       <label *ngIf="!physician && units.length > 1">
         Unidade
         <select #unit [value]="unitId" [disabled]="busy || !!room" (change)="selectUnit(unit.value)">
@@ -108,8 +130,9 @@
         </button>
       </div>
       <ng-container *ngIf="!inClinicalWorkspace && unitId && (!consultation || consultation.status === 'CLOSED' || consultation.status === 'CANCELLED')">
-        <div *ngIf="!physician; else selectPatient" class="inline">
-          <button type="button" class="primary" [disabled]="busy" (click)="enableAlertSound(); action('queue')">Entrar na fila</button>
+        <div *ngIf="!physician; else selectPatient" class="patient-queue-action">
+          <p *ngIf="!consultation">Entre na fila para solicitar uma consulta com a equipe da sua unidade.</p>
+          <button type="button" class="primary" [disabled]="busy" (click)="enableAlertSound(); action('queue')"><app-icon name="video"/>Entrar na fila</button>
         </div>
         <ng-template #selectPatient>
           <fieldset *ngIf="checkedQueue && waitingPatients.length" [disabled]="busy || !!statusError" class="stack">
@@ -128,6 +151,34 @@
       </ng-container>
     </section>
   </div>
+
+  <section *ngIf="!physician && !room" class="panel stack patient-history" aria-labelledby="patient-history-heading"
+    [attr.aria-busy]="historyLoading">
+    <h2 id="patient-history-heading"><app-icon name="clock"/> Histórico de consultas</h2>
+    <p *ngIf="historyLoading" role="status">Carregando consultas…</p>
+    <div *ngIf="historyError" class="error stack" role="alert">
+      <p>{{historyError}}</p>
+      <div><button type="button" (click)="loadHistory()"><app-icon name="refresh"/>Tentar novamente</button></div>
+    </div>
+    <div *ngIf="!historyLoading && !historyError && !history.length" class="history-empty">
+      <app-icon name="calendar"/>
+      <p>{{historyOffset ? 'Nenhuma consulta nesta página.' : 'Seu histórico de consultas aparecerá aqui após o primeiro atendimento.'}}</p>
+    </div>
+    <ul *ngIf="history.length" class="history-list">
+      <li *ngFor="let item of history; trackBy: trackHistory">
+        <div class="history-entry">
+          <time [attr.datetime]="item.requestedAt">{{item.requestedAt | date:'dd/MM/yyyy'}} às {{item.requestedAt | date:'HH:mm'}}</time>
+          <small>{{item.unitName}}</small>
+        </div>
+        <span class="badge" [attr.data-status]="item.status">{{item.status === 'CLOSED' ? 'Concluída' : 'Cancelada'}}</span>
+      </li>
+    </ul>
+    <nav *ngIf="historyOffset || historyHasMore" class="history-pages" aria-label="Páginas do histórico de consultas">
+      <button type="button" [disabled]="historyLoading || !historyOffset" (click)="loadHistory(historyOffset - historyPageSize)">Anterior</button>
+      <small>Página {{historyOffset / historyPageSize + 1}}</small>
+      <button type="button" [disabled]="historyLoading || !historyHasMore" (click)="loadHistory(historyOffset + historyPageSize)">Próxima</button>
+    </nav>
+  </section>
 
   <section *ngFor="let id of clinicalIds; trackBy: trackClinical" class="clinical-column" aria-label="Registro clínico">
     <app-encounter [encounterId]="id"/>

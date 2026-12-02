@@ -13,6 +13,8 @@ type Status = 'WAITING' | 'PREPARING' | 'READY' | 'CLOSING' | 'CLOSED' | 'CANCEL
 interface Consultation { id: string; status: Status; requestedAt: string; encounterId?: string | null; canJoinVideo?: boolean }
 interface WaitingPatient { id: string; fullName: string; birthDate: string; requestedAt: string }
 interface VideoAccess { roomSid: string; token: string; expiresAt: string }
+interface PatientConsultationSummary { id: string; unitName: string; status: 'CLOSED' | 'CANCELLED'; requestedAt: string }
+interface PatientConsultationHistory { consultations: PatientConsultationSummary[]; hasMore: boolean }
 
 export const LOAD_VIDEO = new InjectionToken<() => Promise<Pick<typeof import('twilio-video'), 'connect' | 'createLocalTracks'>>>(
   'Twilio Video loader', { providedIn: 'root', factory: () => () => import('twilio-video') }
@@ -36,6 +38,14 @@ export class TelecareComponent implements OnInit, OnDestroy {
   waiting = 0;
   waitingPatients: WaitingPatient[] = [];
   selectedPatientId?: string;
+  urgentCareOpen = false;
+  history: PatientConsultationSummary[] = [];
+  historyLoading = false;
+  historyError = '';
+  historyOffset = 0;
+  historyHasMore = false;
+  readonly historyPageSize = 10;
+  private historyRequest?: Subscription;
 
   get canJoinVideo() {
     return this.consultation?.status === 'READY' &&
@@ -104,6 +114,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
   private get base() { return '/units/' + encodeURIComponent(this.unitId) + '/telecare/' + (this.physician ? 'physician' : 'patient'); }
 
   ngOnInit() {
+    if (!this.physician) this.loadHistory();
     void this.refresh();
     this.timer = interval(5000).subscribe(() => void this.refresh());
   }
@@ -111,9 +122,36 @@ export class TelecareComponent implements OnInit, OnDestroy {
   ngOnDestroy() {
     this.destroyed = true;
     this.timer?.unsubscribe();
+    this.historyRequest?.unsubscribe();
     if (this.alertAudio) void this.alertAudio.close().catch(() => {});
     this.disconnect();
   }
+
+  loadHistory(offset = this.historyOffset) {
+    this.historyRequest?.unsubscribe();
+    this.historyLoading = true;
+    this.historyError = '';
+    const query = '?limit=' + this.historyPageSize + '&offset=' + offset;
+    this.historyRequest = this.portal.request<PatientConsultationHistory>('GET', '/telecare/patient/history' + query).subscribe({
+      next: result => {
+        this.history = result.consultations;
+        this.historyHasMore = result.hasMore;
+        this.historyOffset = offset;
+        this.historyLoading = false;
+      },
+      error: error => {
+        this.historyLoading = false;
+        if (error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403)) {
+          this.history = [];
+          this.historyHasMore = false;
+          this.historyOffset = 0;
+        }
+        this.historyError = 'Não foi possível carregar o histórico de consultas.';
+      }
+    });
+  }
+
+  trackHistory(_index: number, consultation: PatientConsultationSummary) { return consultation.id; }
 
   async enableAlertSound() {
     if (this.physician || this.destroyed) return;
@@ -200,6 +238,9 @@ export class TelecareComponent implements OnInit, OnDestroy {
       } else if (!result && !terminal) this.consultation = null;
       this.playCallAlert();
       if (this.room && this.consultation?.status !== 'READY') this.disconnect();
+      if (!this.physician && !terminal && (result?.status === 'CLOSED' || result?.status === 'CANCELLED')) {
+        this.loadHistory(0);
+      }
     } catch (error) {
       if (!this.isCurrent(revision)) return;
       this.statusError = message(error);
@@ -266,6 +307,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
       }
       this.connectionNote = '';
       if (action === 'close' || action === 'cancel') this.disconnect();
+      if (!this.physician && action === 'cancel') this.loadHistory(0);
       if (action === 'claim' && !result) this.connectionNote = 'Nenhuma paciente disponível na fila.';
     } catch (error) {
       if (!this.destroyed) {

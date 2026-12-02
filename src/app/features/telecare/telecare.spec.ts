@@ -176,6 +176,15 @@ describe('Teleatendimento', () => {
     let physicianConnected = false;
     const tokenPath = '/units/unit/telecare/patient/consultation/video-token';
     const request = jasmine.createSpy('request').and.callFake((_method: string, path: string) => {
+      if (path.startsWith('/telecare/patient/history?')) {
+        const nextPage = path.endsWith('offset=10');
+        return of({ hasMore: !nextPage, consultations: [{
+          id: nextPage ? 'older-consultation' : 'completed-consultation',
+          status: nextPage ? 'CANCELLED' : 'CLOSED',
+          unitName: nextPage ? 'Unidade de referência' : 'Unidade de teste',
+          requestedAt: '2025-11-28T12:00:00Z'
+        }] });
+      }
       if (path === tokenPath) return physicianConnected
         ? of({ token: 'patient-token', roomSid: 'room-sid' })
         : throwError(() => new HttpErrorResponse({ status: 409 }));
@@ -196,11 +205,29 @@ describe('Teleatendimento', () => {
     const fixture = TestBed.createComponent(TelecareComponent);
     fixture.detectChanges();
     await Promise.resolve();
+    const page = fixture.nativeElement as HTMLElement;
+    const urgentBanner = page.querySelector<HTMLButtonElement>('.urgent-care-banner')!;
+    const urgentCare = page.querySelector<HTMLElement>('#patient-urgent-care')!;
+    expect(urgentBanner.textContent).toContain('Entrar em atendimento de urgência');
+    expect(urgentBanner.querySelector('app-icon')).not.toBeNull();
+    expect(urgentBanner.getAttribute('aria-expanded')).toBe('false');
+    expect(urgentCare.hidden).toBeTrue();
+    urgentBanner.click();
+    fixture.detectChanges();
+    expect(urgentBanner.getAttribute('aria-expanded')).toBe('true');
+    expect(urgentCare.hidden).toBeFalse();
     await fixture.componentInstance.action('queue');
     expect(request).toHaveBeenCalledWith('POST', '/units/unit/telecare/patient/queue');
     expect(fixture.componentInstance.clinicalIds).toEqual([]);
     await new Promise(resolve => setTimeout(resolve, 0));
-    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('h1')?.textContent).toBe('Portal da gestante');
+    const history = page.querySelector('.patient-history')!;
+    expect(history.textContent).toContain('Concluída');
+    history.querySelectorAll<HTMLButtonElement>('nav button')[1].click();
+    fixture.detectChanges();
+    expect(history.textContent).toContain('Unidade de referência');
+    expect(history.textContent).toContain('Cancelada');
+    expect(history.textContent).toContain('Página 2');
     const joinButton = () => Array.from(page.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Entrar na videochamada');
     await fixture.componentInstance.enableAlertSound();
     expect(tone.start).not.toHaveBeenCalled();
