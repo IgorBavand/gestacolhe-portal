@@ -1,7 +1,8 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter } from '@angular/router';
 import { By } from '@angular/platform-browser';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { Confirmation } from '../../core/confirmation';
 import { Portal } from '../../core/session';
 import { EncounterComponent } from '../encounters/encounter';
@@ -119,20 +120,31 @@ describe('Teleatendimento', () => {
     expect(clinical.triage?.form.controls.complaint.value).toBe('Queixa sintética ainda em edição');
   });
 
-  it('alerts the patient when called and gates entry until the physician joins', async () => {
+  it('alerts the patient and checks current availability when the patient tries to join', async () => {
     const tone = { frequency: { value: 0 }, connect: () => {}, start: jasmine.createSpy('start'), stop: () => {} };
     const gain = { connect: () => {}, gain: { setValueAtTime: () => {}, linearRampToValueAtTime: () => {} } };
     const audio = { state: 'running', currentTime: 0, createOscillator: () => tone, createGain: () => gain, close: () => Promise.resolve() };
     spyOn(window, 'AudioContext').and.returnValue(audio as unknown as AudioContext);
     let status = 'WAITING';
-    let canJoinVideo = false;
-    const request = jasmine.createSpy('request').and.callFake(() =>
-      of({ id: 'consultation', status, canJoinVideo })
-    );
+    let physicianConnected = false;
+    const tokenPath = '/units/unit/telecare/patient/consultation/video-token';
+    const request = jasmine.createSpy('request').and.callFake((_method: string, path: string) => {
+      if (path === tokenPath) return physicianConnected
+        ? of({ token: 'patient-token', roomSid: 'room-sid' })
+        : throwError(() => new HttpErrorResponse({ status: 409 }));
+      return of({ id: 'consultation', status, canJoinVideo: false });
+    });
+    const room = { participants: new Map(), on: jasmine.createSpy('on'),
+      removeAllListeners: jasmine.createSpy('removeAllListeners'), disconnect: jasmine.createSpy('disconnect') };
+    const loadVideo = jasmine.createSpy('loadVideo').and.resolveTo({
+      createLocalTracks: jasmine.createSpy('createLocalTracks').and.resolveTo([]),
+      connect: jasmine.createSpy('connect').and.resolveTo(room)
+    });
     await TestBed.configureTestingModule({
       imports: [TelecareComponent],
       providers: [provideRouter([]), { provide: ActivatedRoute, useValue: { snapshot: { data: { role: 'patient' } } } },
-        { provide: Portal, useValue: { patientUnits: [unit], request } }]
+        { provide: Portal, useValue: { patientUnits: [unit], request } },
+        { provide: LOAD_VIDEO, useValue: loadVideo }]
     }).compileComponents();
     const fixture = TestBed.createComponent(TelecareComponent);
     fixture.detectChanges();
@@ -149,16 +161,21 @@ describe('Teleatendimento', () => {
     await fixture.componentInstance.refresh();
     fixture.detectChanges();
     expect(page.querySelector('[role="alert"]')?.textContent).toContain('É a sua vez');
+    expect(joinButton()).toBeUndefined();
     status = 'READY';
     await fixture.componentInstance.refresh();
     fixture.detectChanges();
-    expect(joinButton()?.disabled).toBeTrue();
+    expect(joinButton()?.disabled).toBeFalse();
     await fixture.componentInstance.connect();
-    expect(request).not.toHaveBeenCalledWith('POST', '/units/unit/telecare/patient/consultation/video-token');
-    canJoinVideo = true;
-    await fixture.componentInstance.refresh();
+    expect(request).toHaveBeenCalledWith('POST', tokenPath);
+    expect(loadVideo).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.error).toContain('O médico ainda não está conectado');
+    physicianConnected = true;
     fixture.detectChanges();
     expect(joinButton()?.disabled).toBeFalse();
+    await fixture.componentInstance.connect();
+    expect(loadVideo).toHaveBeenCalledTimes(1);
+    expect(fixture.componentInstance.room).toBe(room as unknown as typeof fixture.componentInstance.room);
     expect(tone.start).toHaveBeenCalledTimes(3);
   });
 });

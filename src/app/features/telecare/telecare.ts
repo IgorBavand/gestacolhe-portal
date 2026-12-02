@@ -267,13 +267,17 @@ export class TelecareComponent implements OnInit, OnDestroy {
   }
 
   async connect() {
-    if (this.busy || this.room || !this.consultation || !this.canJoinVideo) return;
+    if (this.busy || this.room || this.consultation?.status !== 'READY') return;
     this.revision++;
     this.busy = true;
     this.error = '';
     const consultationId = this.consultation.id;
-    this.connectionNote = this.camera || this.microphone ? 'Aguardando acesso aos dispositivos selecionados…' : 'Conectando à sala…';
+    this.connectionNote = 'Verificando disponibilidade da sala…';
     try {
+      const access = await firstValueFrom(this.portal.request<VideoAccess>('POST',
+        this.base + '/' + consultationId + '/video-token'));
+      if (this.destroyed) return;
+      this.connectionNote = this.camera || this.microphone ? 'Aguardando acesso aos dispositivos selecionados…' : 'Conectando à sala…';
       const video = await this.loadVideo();
       if (this.destroyed) return;
       const tracks = this.camera || this.microphone
@@ -285,9 +289,6 @@ export class TelecareComponent implements OnInit, OnDestroy {
       }
       this.tracks = tracks;
       this.connectionNote = 'Conectando à sala…';
-      const access = await firstValueFrom(this.portal.request<VideoAccess>('POST',
-        this.base + '/' + consultationId + '/video-token'));
-      if (this.destroyed) return;
       this.pendingConnection = video.connect(access.token, { name: access.roomSid, tracks, logLevel: 'off' });
       const room = await this.pendingConnection;
       this.pendingConnection = undefined;

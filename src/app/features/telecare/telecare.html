@@ -66,9 +66,9 @@
           </div>
         </ng-container>
         <ng-container *ngSwitchCase="'READY'">
-          <p role="status">{{room ? (peerConnected ? 'Chamada em andamento.' : 'Aguardando a outra pessoa na sala.') : canJoinVideo ? 'Sala disponível.' : 'Aguardando o médico entrar na sala.'}}</p>
+          <p role="status">{{room ? (peerConnected ? 'Chamada em andamento.' : 'Aguardando a outra pessoa na sala.') : canJoinVideo ? 'Sala disponível.' : 'A entrada será liberada quando o médico estiver na sala.'}}</p>
           <div class="inline">
-            <button *ngIf="!room" type="button" class="primary" [disabled]="busy || !canJoinVideo" (click)="connect()">Entrar na videochamada</button>
+            <button *ngIf="!room" type="button" class="primary" [disabled]="busy" (click)="connect()">Entrar na videochamada</button>
             <button *ngIf="physician" type="button" [disabled]="busy" (click)="action('close')">Encerrar sala</button>
           </div>
         </ng-container>
