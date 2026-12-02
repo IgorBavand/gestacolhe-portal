@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, inject, InjectionToken, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { Component, ElementRef, HostListener, inject, InjectionToken, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { firstValueFrom, interval, Subscription } from 'rxjs';
 import { EncounterComponent } from '../encounters/encounter';
@@ -31,6 +31,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
   @ViewChild(EncounterComponent) clinical?: EncounterComponent;
   @ViewChild('localMedia', { static: true }) localMedia!: ElementRef<HTMLElement>;
   @ViewChild('remoteMedia', { static: true }) remoteMedia!: ElementRef<HTMLElement>;
+  @ViewChild('patientEntryDialog', { static: true }) patientEntryDialog!: ElementRef<HTMLDialogElement>;
   readonly physician = this.route.snapshot.data['role'] === 'physician';
   readonly units = this.physician ? [] : this.portal.patientUnits || [];
   consultation: Consultation | null = null;
@@ -52,16 +53,25 @@ export class TelecareComponent implements OnInit, OnDestroy {
       (this.physician || (this.consultation.canJoinVideo === true && !this.statusError));
   }
 
+  get patientConsultationActive() {
+    const status = this.consultation?.status;
+    return !this.physician && !!status && status !== 'CLOSED' && status !== 'CANCELLED';
+  }
+
+  get patientCanAttemptJoin() {
+    const call = this.consultation;
+    return call?.status === 'READY' && this.promptedPatientCalls.has(call.id);
+  }
+
   get selectedPatient() { return this.waitingPatients.find(patient => patient.id === this.selectedPatientId); }
   trackWaitingPatient(_index: number, patient: WaitingPatient) { return patient.id; }
   busy = false;
   camera = true;
   microphone = true;
   changingMedia = false;
-  soundEnabled = false;
-  soundError = '';
   private alertAudio?: AudioContext;
   private announcedCallId?: string;
+  private readonly promptedPatientCalls = new Set<string>();
   peerConnected = false;
   peerVideo = false;
   playbackBlocked = false;
@@ -153,17 +163,22 @@ export class TelecareComponent implements OnInit, OnDestroy {
 
   trackHistory(_index: number, consultation: PatientConsultationSummary) { return consultation.id; }
 
-  async enableAlertSound() {
+  @HostListener('document:click')
+  @HostListener('document:keydown')
+  unlockResumedQueueAudio() {
+    if (this.patientConsultationActive && !this.room && this.alertAudio?.state !== 'running') {
+      void this.enableAlertSound();
+    }
+  }
+
+  private async enableAlertSound() {
     if (this.physician || this.destroyed) return;
     try {
       const audio = this.alertAudio ??= new AudioContext();
       if (audio.state !== 'running') await audio.resume();
-      if (this.destroyed) return;
-      this.soundEnabled = audio.state === 'running';
-      this.soundError = this.soundEnabled ? '' : 'O navegador ainda não liberou o som do aviso.';
-      this.playCallAlert();
+      if (!this.destroyed) this.playCallAlert();
     } catch {
-      if (!this.destroyed) this.soundError = 'O navegador não conseguiu ativar o som do aviso.';
+      // The next interaction can unlock audio if the browser blocked playback.
     }
   }
 
@@ -171,7 +186,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
     const audio = this.alertAudio;
     const call = this.consultation;
     if (this.physician || this.room || audio?.state !== 'running' || !call ||
-        (call.status !== 'PREPARING' && call.status !== 'READY') || this.announcedCallId === call.id) return;
+        !this.canJoinVideo || this.announcedCallId === call.id) return;
     this.announcedCallId = call.id;
     [523.25, 659.25, 783.99].forEach((frequency, index) => {
       const start = audio.currentTime + index * .16;
@@ -189,6 +204,22 @@ export class TelecareComponent implements OnInit, OnDestroy {
     });
   }
 
+  private updatePatientEntryPrompt() {
+    if (this.physician || this.destroyed) return;
+    if (this.patientConsultationActive) this.urgentCareOpen = true;
+    const call = this.consultation;
+    const dialog = this.patientEntryDialog.nativeElement;
+    if (!call || !this.canJoinVideo || this.room) {
+      dialog.close();
+      return;
+    }
+    if (!this.promptedPatientCalls.has(call.id)) {
+      dialog.showModal();
+      this.promptedPatientCalls.add(call.id);
+    }
+    this.playCallAlert();
+  }
+
   selectUnit(id: string) {
     if (this.busy || this.room || id === this.unitId || (id && !this.units.some(unit => unit.id === id))) return;
     this.unitId = id;
@@ -197,6 +228,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
     this.error = '';
     this.statusError = '';
     this.queueError = '';
+    this.updatePatientEntryPrompt();
     void this.refresh();
   }
 
@@ -236,8 +268,8 @@ export class TelecareComponent implements OnInit, OnDestroy {
       else if (this.physician && this.consultation?.encounterId && !terminal) {
         this.consultation = { ...this.consultation, status: 'CLOSED' };
       } else if (!result && !terminal) this.consultation = null;
-      this.playCallAlert();
       if (this.room && this.consultation?.status !== 'READY') this.disconnect();
+      this.updatePatientEntryPrompt();
       if (!this.physician && !terminal && (result?.status === 'CLOSED' || result?.status === 'CANCELLED')) {
         this.loadHistory(0);
       }
@@ -248,6 +280,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
         this.disconnect();
         this.consultation = null;
       }
+      this.updatePatientEntryPrompt();
     }
   }
 
@@ -286,6 +319,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
     const id = action === 'claim' ? selected?.id : this.consultation?.id;
     const direct = action === 'queue';
     if (!direct && !id) return;
+    if (direct) void this.enableAlertSound();
     this.revision++;
     this.busy = true;
     this.error = '';
@@ -296,7 +330,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
         this.base + (direct ? '/' + action : '/' + encodeURIComponent(id!) + '/' + action)));
       if (this.destroyed) return;
       if (result || action !== 'claim') this.consultation = result;
-      this.playCallAlert();
+      this.updatePatientEntryPrompt();
       if (action === 'claim') this.selectedPatientId = undefined;
       if (action === 'claim' && result?.status === 'PREPARING') {
         openingRoom = true;
@@ -326,7 +360,8 @@ export class TelecareComponent implements OnInit, OnDestroy {
   }
 
   async connect() {
-    if (this.busy || this.room || this.consultation?.status !== 'READY') return;
+    if (this.busy || this.room || this.consultation?.status !== 'READY' || (!this.physician && !this.patientCanAttemptJoin)) return;
+    if (!this.physician) this.patientEntryDialog.nativeElement.close();
     this.revision++;
     this.busy = true;
     this.error = '';

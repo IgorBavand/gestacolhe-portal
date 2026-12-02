@@ -172,7 +172,8 @@ describe('Teleatendimento', () => {
     const gain = { connect: () => {}, gain: { setValueAtTime: () => {}, linearRampToValueAtTime: () => {} } };
     const audio = { state: 'running', currentTime: 0, createOscillator: () => tone, createGain: () => gain, close: () => Promise.resolve() };
     spyOn(window, 'AudioContext').and.returnValue(audio as unknown as AudioContext);
-    let status = 'WAITING';
+    let status: string | null = null;
+    let reportedPhysicianPresence = false;
     let physicianConnected = false;
     const tokenPath = '/units/unit/telecare/patient/consultation/video-token';
     const request = jasmine.createSpy('request').and.callFake((_method: string, path: string) => {
@@ -188,7 +189,7 @@ describe('Teleatendimento', () => {
       if (path === tokenPath) return physicianConnected
         ? of({ token: 'patient-token', roomSid: 'room-sid' })
         : throwError(() => new HttpErrorResponse({ status: 409 }));
-      return of({ id: 'consultation', status, canJoinVideo: false });
+      return of(status ? { id: 'consultation', status, canJoinVideo: reportedPhysicianPresence } : null);
     });
     const room = { participants: new Map(), on: jasmine.createSpy('on'),
       removeAllListeners: jasmine.createSpy('removeAllListeners'), disconnect: jasmine.createSpy('disconnect') };
@@ -216,10 +217,14 @@ describe('Teleatendimento', () => {
     fixture.detectChanges();
     expect(urgentBanner.getAttribute('aria-expanded')).toBe('true');
     expect(urgentCare.hidden).toBeFalse();
-    await fixture.componentInstance.action('queue');
+    expect(request).not.toHaveBeenCalledWith('POST', '/units/unit/telecare/patient/queue');
+    status = 'WAITING';
+    const queueButton = Array.from(urgentCare.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Entrar na fila')!;
+    queueButton.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
     expect(request).toHaveBeenCalledWith('POST', '/units/unit/telecare/patient/queue');
     expect(fixture.componentInstance.clinicalIds).toEqual([]);
-    await new Promise(resolve => setTimeout(resolve, 0));
+    fixture.detectChanges();
     expect(page.querySelector('h1')?.textContent).toBe('Portal da gestante');
     const history = page.querySelector('.patient-history')!;
     expect(history.textContent).toContain('Concluída');
@@ -228,18 +233,36 @@ describe('Teleatendimento', () => {
     expect(history.textContent).toContain('Unidade de referência');
     expect(history.textContent).toContain('Cancelada');
     expect(history.textContent).toContain('Página 2');
-    const joinButton = () => Array.from(page.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Entrar na videochamada');
-    await fixture.componentInstance.enableAlertSound();
+    const dialog = page.querySelector<HTMLDialogElement>('dialog')!;
+    const videoPanel = page.querySelector<HTMLElement>('.call-video')!;
+    const joinButton = () => page.querySelector<HTMLButtonElement>('button[aria-label="Entrar na videochamada"]');
+    expect(page.textContent).toContain('Você está na fila.');
+    expect(videoPanel.hidden).toBeTrue();
+    expect(dialog.open).toBeFalse();
+    expect(page.textContent).not.toContain('Ativar alerta sonoro');
     expect(tone.start).not.toHaveBeenCalled();
     status = 'PREPARING';
     await fixture.componentInstance.refresh();
     fixture.detectChanges();
-    expect(page.querySelector('[role="alert"]')?.textContent).toContain('É a sua vez');
-    expect(joinButton()).toBeUndefined();
+    expect(page.textContent).toContain('O médico está preparando a sala.');
+    expect(dialog.open).toBeFalse();
+    expect(joinButton()).toBeNull();
     status = 'READY';
     await fixture.componentInstance.refresh();
     fixture.detectChanges();
+    expect(dialog.open).toBeFalse();
+    expect(joinButton()).toBeNull();
+    reportedPhysicianPresence = true;
+    await fixture.componentInstance.refresh();
+    fixture.detectChanges();
+    expect(dialog.open).toBeTrue();
+    expect(videoPanel.hidden).toBeTrue();
+    dialog.querySelector('button')!.click();
+    await fixture.componentInstance.refresh();
+    fixture.detectChanges();
+    expect(dialog.open).toBeFalse();
     expect(joinButton()?.disabled).toBeFalse();
+    reportedPhysicianPresence = false;
     await fixture.componentInstance.connect();
     expect(request).toHaveBeenCalledWith('POST', tokenPath);
     expect(loadVideo).not.toHaveBeenCalled();
@@ -248,8 +271,20 @@ describe('Teleatendimento', () => {
     fixture.detectChanges();
     expect(joinButton()?.disabled).toBeFalse();
     await fixture.componentInstance.connect();
+    fixture.detectChanges();
     expect(loadVideo).toHaveBeenCalledTimes(1);
     expect(fixture.componentInstance.room).toBe(room as unknown as typeof fixture.componentInstance.room);
+    expect(videoPanel.hidden).toBeFalse();
     expect(tone.start).toHaveBeenCalledTimes(3);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    status = 'CLOSED';
+    await fixture.componentInstance.refresh();
+    fixture.detectChanges();
+    expect(videoPanel.hidden).toBeTrue();
+    expect(urgentCare.textContent).toContain('A sala foi encerrada.');
+    const queueAgain = Array.from(urgentCare.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Entrar na fila');
+    expect(queueAgain?.disabled).toBeFalse();
+    expect(request.calls.allArgs().filter(([method, path]) =>
+      method === 'POST' && path === '/units/unit/telecare/patient/queue').length).toBe(1);
   });
 });
