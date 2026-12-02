@@ -55,6 +55,19 @@ describe('AppComponent', () => {
     }
   });
 
+  it('opens the telecare queue by default for a physician in an enabled unit', async () => {
+    const portal = TestBed.inject(Portal);
+    const navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    const unit = { id: 'unit', name: 'Unidade sintética', role: 'CLINICIAN' as const, canProvideTelecare: true };
+    await portal.selectUnit(unit);
+    expect(navigate).toHaveBeenCalledWith('/teleatendimento/medico');
+    portal.rememberDestination('/fila');
+    await portal.selectUnit(unit);
+    expect(navigate.calls.mostRecent().args).toEqual(['/fila']);
+    await portal.selectUnit({ ...unit, canProvideTelecare: false });
+    expect(navigate.calls.mostRecent().args).toEqual(['/fila']);
+  });
+
   async function start(role: 'ADMIN' | 'CLINICIAN') {
     const fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();

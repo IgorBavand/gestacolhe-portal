@@ -21,3 +21,16 @@
 @media (max-width: 999px) {
   .with-record { grid-template-columns: minmax(0, 1fr); }
 }
+
+.waiting-patient {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  min-height: 44px;
+  padding: .45rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  cursor: pointer;
+}
+.waiting-patient input[type="radio"] { width: 1rem; min-height: auto; flex: none; accent-color: var(--color-primary); }
+.waiting-patient:has(input:checked) { border-color: var(--color-primary); background: var(--tint); }

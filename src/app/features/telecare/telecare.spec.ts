@@ -34,8 +34,11 @@ describe('Teleatendimento', () => {
     let active: typeof consultation | null = null;
     const request = jasmine.createSpy('request').and.callFake((method: string, path: string) => {
       if (path.endsWith('/active')) return of(active);
-      if (path.endsWith('/queue')) return of({ waiting: 1 });
-      if (method === 'POST' && path.endsWith('/claim-next')) {
+      if (path.endsWith('/queue')) return of({ waiting: 2, patients: [
+        { id: 'someone-else', fullName: 'Outra paciente', birthDate: '1995-05-20', requestedAt: consultation.requestedAt },
+        { id: 'consultation', fullName: 'Paciente selecionada', birthDate: '1995-05-20', requestedAt: consultation.requestedAt }
+      ] });
+      if (method === 'POST' && path.endsWith('/consultation/claim')) {
         active = { ...consultation, status: 'PREPARING', encounterId: '' };
         return of(active);
       }
@@ -73,11 +76,14 @@ describe('Teleatendimento', () => {
     const component = fixture.componentInstance;
     const page = fixture.nativeElement as HTMLElement;
     const attend = Array.from(page.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Atender por vídeo')!;
+    expect(attend.disabled).toBeTrue();
+    page.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click();
+    fixture.detectChanges();
     expect(attend.disabled).toBeFalse();
     attend.click();
     for (let attempt = 0; attempt < 6; attempt++) await Promise.resolve();
     fixture.detectChanges();
-    expect(request).toHaveBeenCalledWith('POST', '/units/unit/telecare/physician/claim-next');
+    expect(request).toHaveBeenCalledWith('POST', '/units/unit/telecare/physician/consultation/claim');
     expect(request).toHaveBeenCalledWith('POST', '/units/unit/telecare/physician/consultation/start');
     expect(page.querySelector('.call-column [aria-labelledby="video-heading"]')?.hasAttribute('hidden')).toBeFalse();
     const clinical = fixture.debugElement.query(By.directive(EncounterComponent)).componentInstance as EncounterComponent;
@@ -113,9 +119,15 @@ describe('Teleatendimento', () => {
     expect(clinical.triage?.form.controls.complaint.value).toBe('Queixa sintética ainda em edição');
   });
 
-  it('joins the patient queue in the selected unit without opening a clinical record', async () => {
-    const request = jasmine.createSpy('request').and.callFake((method: string) =>
-      of(method === 'POST' ? { id: 'consultation', status: 'WAITING' } : null)
+  it('alerts the patient when called and gates entry until the physician joins', async () => {
+    const tone = { frequency: { value: 0 }, connect: () => {}, start: jasmine.createSpy('start'), stop: () => {} };
+    const gain = { connect: () => {}, gain: { setValueAtTime: () => {}, linearRampToValueAtTime: () => {} } };
+    const audio = { state: 'running', currentTime: 0, createOscillator: () => tone, createGain: () => gain, close: () => Promise.resolve() };
+    spyOn(window, 'AudioContext').and.returnValue(audio as unknown as AudioContext);
+    let status = 'WAITING';
+    let canJoinVideo = false;
+    const request = jasmine.createSpy('request').and.callFake(() =>
+      of({ id: 'consultation', status, canJoinVideo })
     );
     await TestBed.configureTestingModule({
       imports: [TelecareComponent],
@@ -128,5 +140,25 @@ describe('Teleatendimento', () => {
     await fixture.componentInstance.action('queue');
     expect(request).toHaveBeenCalledWith('POST', '/units/unit/telecare/patient/queue');
     expect(fixture.componentInstance.clinicalIds).toEqual([]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const page = fixture.nativeElement as HTMLElement;
+    const joinButton = () => Array.from(page.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Entrar na videochamada');
+    await fixture.componentInstance.enableAlertSound();
+    expect(tone.start).not.toHaveBeenCalled();
+    status = 'PREPARING';
+    await fixture.componentInstance.refresh();
+    fixture.detectChanges();
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain('É a sua vez');
+    status = 'READY';
+    await fixture.componentInstance.refresh();
+    fixture.detectChanges();
+    expect(joinButton()?.disabled).toBeTrue();
+    await fixture.componentInstance.connect();
+    expect(request).not.toHaveBeenCalledWith('POST', '/units/unit/telecare/patient/consultation/video-token');
+    canJoinVideo = true;
+    await fixture.componentInstance.refresh();
+    fixture.detectChanges();
+    expect(joinButton()?.disabled).toBeFalse();
+    expect(tone.start).toHaveBeenCalledTimes(3);
   });
 });

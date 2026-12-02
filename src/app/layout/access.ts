@@ -41,7 +41,7 @@ import { IconComponent } from '../shared/icon';
           <p *ngIf="!portal.session.units.length">Solicite à administração da unidade a ativação do seu vínculo institucional.</p>
           <div class="stack">
             <button class="unit-option" *ngFor="let unit of portal.session.units" (click)="portal.selectUnit(unit)">
-              <app-icon name="building"/><span>{{unit.name}}<small>{{unit.role === 'ADMIN' ? 'Administração' : 'Equipe assistencial'}}</small></span><app-icon name="chevron"/>
+              <app-icon name="building"/><span>{{unit.name}}<small>{{unit.role === 'ADMIN' ? 'Administração' : unit.canProvideTelecare ? 'Teleatendimento médico' : 'Equipe assistencial'}}</small></span><app-icon name="chevron"/>
             </button>
           </div>
           <button class="subtle" (click)="portal.logout()"><app-icon name="logout"/>Sair</button>

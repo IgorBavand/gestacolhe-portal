@@ -10,7 +10,8 @@ import { IconComponent } from '../../shared/icon';
 import type { LocalTrack, RemoteParticipant, RemoteTrack, Room } from 'twilio-video';
 
 type Status = 'WAITING' | 'PREPARING' | 'READY' | 'CLOSING' | 'CLOSED' | 'CANCELLED';
-interface Consultation { id: string; status: Status; requestedAt: string; encounterId?: string | null }
+interface Consultation { id: string; status: Status; requestedAt: string; encounterId?: string | null; canJoinVideo?: boolean }
+interface WaitingPatient { id: string; fullName: string; birthDate: string; requestedAt: string }
 interface VideoAccess { roomSid: string; token: string; expiresAt: string }
 
 export const LOAD_VIDEO = new InjectionToken<() => Promise<Pick<typeof import('twilio-video'), 'connect' | 'createLocalTracks'>>>(
@@ -33,10 +34,24 @@ export class TelecareComponent implements OnInit, OnDestroy {
   consultation: Consultation | null = null;
   unitId = this.physician ? (this.portal.unit?.id || '') : this.units.length === 1 ? this.units[0].id : '';
   waiting = 0;
+  waitingPatients: WaitingPatient[] = [];
+  selectedPatientId?: string;
+
+  get canJoinVideo() {
+    return this.consultation?.status === 'READY' &&
+      (this.physician || (this.consultation.canJoinVideo === true && !this.statusError));
+  }
+
+  get selectedPatient() { return this.waitingPatients.find(patient => patient.id === this.selectedPatientId); }
+  trackWaitingPatient(_index: number, patient: WaitingPatient) { return patient.id; }
   busy = false;
   camera = true;
   microphone = true;
   changingMedia = false;
+  soundEnabled = false;
+  soundError = '';
+  private alertAudio?: AudioContext;
+  private announcedCallId?: string;
   peerConnected = false;
   peerVideo = false;
   playbackBlocked = false;
@@ -80,7 +95,44 @@ export class TelecareComponent implements OnInit, OnDestroy {
   ngOnDestroy() {
     this.destroyed = true;
     this.timer?.unsubscribe();
+    if (this.alertAudio) void this.alertAudio.close().catch(() => {});
     this.disconnect();
+  }
+
+  async enableAlertSound() {
+    if (this.physician || this.destroyed) return;
+    try {
+      const audio = this.alertAudio ??= new AudioContext();
+      if (audio.state !== 'running') await audio.resume();
+      if (this.destroyed) return;
+      this.soundEnabled = audio.state === 'running';
+      this.soundError = this.soundEnabled ? '' : 'O navegador ainda não liberou o som do aviso.';
+      this.playCallAlert();
+    } catch {
+      if (!this.destroyed) this.soundError = 'O navegador não conseguiu ativar o som do aviso.';
+    }
+  }
+
+  private playCallAlert() {
+    const audio = this.alertAudio;
+    const call = this.consultation;
+    if (this.physician || this.room || audio?.state !== 'running' || !call ||
+        (call.status !== 'PREPARING' && call.status !== 'READY') || this.announcedCallId === call.id) return;
+    this.announcedCallId = call.id;
+    [523.25, 659.25, 783.99].forEach((frequency, index) => {
+      const start = audio.currentTime + index * .16;
+      const tone = audio.createOscillator();
+      const volume = audio.createGain();
+      tone.frequency.value = frequency;
+      volume.gain.setValueAtTime(0, start);
+      volume.gain.linearRampToValueAtTime(.18, start + .025);
+      volume.gain.linearRampToValueAtTime(0, start + .2);
+      tone.connect(volume);
+      volume.connect(audio.destination);
+      tone.onended = () => { tone.disconnect(); volume.disconnect(); };
+      tone.start(start);
+      tone.stop(start + .2);
+    });
   }
 
   selectUnit(id: string) {
@@ -117,6 +169,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
       const result = await firstValueFrom(this.portal.request<Consultation | null>('GET', base + path));
       if (!this.isCurrent(revision)) return;
       this.statusError = '';
+      if (!this.physician && result?.canJoinVideo && this.consultation?.canJoinVideo === false) this.error = '';
       const expected = this.expectedEncounter;
       this.expectedEncounter = undefined;
       if (expected && result?.encounterId !== expected) {
@@ -128,6 +181,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
       else if (this.physician && this.consultation?.encounterId && !terminal) {
         this.consultation = { ...this.consultation, status: 'CLOSED' };
       } else if (!result && !terminal) this.consultation = null;
+      this.playCallAlert();
       if (this.room && this.consultation?.status !== 'READY') this.disconnect();
     } catch (error) {
       if (!this.isCurrent(revision)) return;
@@ -141,9 +195,17 @@ export class TelecareComponent implements OnInit, OnDestroy {
 
   private async refreshWaiting(revision: number, base: string) {
     try {
-      const queue = await firstValueFrom(this.portal.request<{ waiting: number }>('GET', base + '/queue'));
+      const queue = await firstValueFrom(this.portal.request<{ waiting: number; patients?: WaitingPatient[] }>('GET', base + '/queue'));
       if (!this.isCurrent(revision)) return;
+      if (!Array.isArray(queue.patients)) {
+        throw new Error('A API não disponibilizou a lista de pacientes. Confira se o backend está atualizado.');
+      }
       this.waiting = queue.waiting;
+      this.waitingPatients = queue.patients;
+      if (!this.selectedPatient && this.selectedPatientId) {
+        this.selectedPatientId = undefined;
+        if (!this.error) this.connectionNote = 'A paciente selecionada saiu da fila. Selecione outra paciente.';
+      }
       this.checkedQueue = true;
       this.queueError = '';
     } catch (error) {
@@ -153,28 +215,32 @@ export class TelecareComponent implements OnInit, OnDestroy {
     }
   }
 
-  async action(action: 'queue' | 'claim-next' | 'start' | 'cancel' | 'close') {
+  async action(action: 'queue' | 'claim' | 'start' | 'cancel' | 'close') {
     if (this.busy || !this.unitId) return;
-    if (action === 'claim-next' && !await this.canLeave()) return;
+    const selected = this.selectedPatient;
+    if (action === 'claim' && (!selected || !this.checkedQueue || this.statusError || !await this.canLeave())) return;
+    if (action === 'claim' && this.selectedPatientId !== selected?.id) return;
     if (action === 'close' && this.consultation?.status === 'READY' && !await this.confirmation.ask(
       'Encerrar videochamada?', 'A sala será encerrada para as duas pessoas. O registro clínico continuará aberto.',
       'Encerrar sala', 'Continuar na sala'
     )) return;
     if (this.busy || this.destroyed) return;
-    const id = this.consultation?.id;
-    const direct = action === 'queue' || action === 'claim-next';
+    const id = action === 'claim' ? selected?.id : this.consultation?.id;
+    const direct = action === 'queue';
     if (!direct && !id) return;
     this.revision++;
     this.busy = true;
     this.error = '';
     let openingRoom = action === 'start';
-    if (action === 'claim-next' || openingRoom) this.connectionNote = 'Preparando a sala de vídeo…';
+    if (action === 'claim' || openingRoom) this.connectionNote = 'Preparando a sala de vídeo…';
     try {
       const result = await firstValueFrom(this.portal.request<Consultation | null>('POST',
-        this.base + (direct ? '/' + action : '/' + id + '/' + action)));
+        this.base + (direct ? '/' + action : '/' + encodeURIComponent(id!) + '/' + action)));
       if (this.destroyed) return;
-      if (result || action !== 'claim-next') this.consultation = result;
-      if (action === 'claim-next' && result?.status === 'PREPARING') {
+      if (result || action !== 'claim') this.consultation = result;
+      this.playCallAlert();
+      if (action === 'claim') this.selectedPatientId = undefined;
+      if (action === 'claim' && result?.status === 'PREPARING') {
         openingRoom = true;
         const ready = await firstValueFrom(this.portal.request<Consultation>('POST',
           this.base + '/' + encodeURIComponent(result.id) + '/start'));
@@ -183,11 +249,14 @@ export class TelecareComponent implements OnInit, OnDestroy {
       }
       this.connectionNote = '';
       if (action === 'close' || action === 'cancel') this.disconnect();
-      if (action === 'claim-next' && !result) this.connectionNote = 'Nenhuma paciente disponível na fila.';
+      if (action === 'claim' && !result) this.connectionNote = 'Nenhuma paciente disponível na fila.';
     } catch (error) {
       if (!this.destroyed) {
         this.connectionNote = '';
-        this.error = openingRoom && error instanceof HttpErrorResponse && error.status === 503
+        if (action === 'claim' && !openingRoom && error instanceof HttpErrorResponse && error.status === 409) {
+          this.selectedPatientId = undefined;
+          this.error = 'A paciente selecionada não está mais disponível ou já existe uma consulta ativa. Confira a fila atualizada.';
+        } else this.error = openingRoom && error instanceof HttpErrorResponse && error.status === 503
           ? 'O serviço de vídeo está indisponível. A paciente continua reservada. Tente abrir a sala novamente.'
           : message(error);
       }
@@ -198,7 +267,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
   }
 
   async connect() {
-    if (this.busy || this.room || this.consultation?.status !== 'READY') return;
+    if (this.busy || this.room || !this.consultation || !this.canJoinVideo) return;
     this.revision++;
     this.busy = true;
     this.error = '';
@@ -249,8 +318,13 @@ export class TelecareComponent implements OnInit, OnDestroy {
     } catch (error) {
       this.pendingConnection = undefined;
       this.disconnect();
-      if (!this.destroyed) this.error = error instanceof HttpErrorResponse ? message(error)
-        : 'Não foi possível entrar na sala. Confira a conexão e o acesso à câmera e ao microfone.';
+      if (!this.destroyed) {
+        if (!this.physician && error instanceof HttpErrorResponse && error.status === 409) {
+          this.error = 'O médico ainda não está conectado. Aguarde a liberação da entrada.';
+          if (this.consultation) this.consultation = { ...this.consultation, canJoinVideo: false };
+        } else this.error = error instanceof HttpErrorResponse ? message(error)
+          : 'Não foi possível entrar na sala. Confira a conexão e o acesso à câmera e ao microfone.';
+      }
     } finally {
       this.busy = false;
       void this.refresh();

@@ -166,7 +166,8 @@ export class Portal {
     if (this.unit?.id !== unit.id) this.queueFilter = { status: 'WAITING', offset: 0 };
     this.destination = undefined;
     this.unit = unit;
-    await this.router.navigateByUrl(accessible && destination ? destination : '/fila');
+    const landingPage = unit.canProvideTelecare && !this.demoActive ? '/teleatendimento/medico' : '/fila';
+    await this.router.navigateByUrl(accessible && destination ? destination : landingPage);
   }
 
   async changeUnit() {
