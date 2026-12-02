@@ -39,11 +39,14 @@
           <option *ngFor="let item of units" [value]="item.id">{{item.name}}</option>
         </select>
       </label>
-      <p *ngIf="!physician && units.length === 1">{{units[0].name}}</p>
+      <p *ngIf="selectedUnitName as name"><app-icon name="building"/> {{name}}</p>
       <p *ngIf="error" class="error" role="alert">{{error}}</p>
       <p *ngIf="statusError" class="error" role="alert">{{statusError}} <button type="button" [disabled]="busy" (click)="refresh()">Atualizar estado</button></p>
-      <p *ngIf="physician && checkedQueue">{{waiting}} em espera</p>
-      <p *ngIf="physician && !checkedQueue && !statusError">Consultando a fila…</p>
+      <p *ngIf="physician && queueError" class="error" role="alert">{{queueError}}
+        <button type="button" [disabled]="busy" (click)="refresh()">Atualizar fila de vídeo</button>
+      </p>
+      <p *ngIf="physician && checkedQueue">{{waiting}} {{waiting === 1 ? 'paciente em espera' : 'pacientes em espera'}}</p>
+      <p *ngIf="physician && !checkedQueue && !queueError">Consultando a fila de vídeo…</p>
       <ng-container [ngSwitch]="consultation?.status">
         <ng-container *ngSwitchCase="'WAITING'">
           <p role="status"><app-icon name="clock"/> Você está na fila. Aguarde nesta tela.</p>
@@ -72,7 +75,7 @@
       </ng-container>
       <p *ngIf="connectionNote" role="status">{{connectionNote}}</p>
       <div class="inline" *ngIf="unitId && (!consultation || consultation.status === 'CLOSED' || consultation.status === 'CANCELLED')">
-        <button type="button" class="primary" [disabled]="busy || (physician && !waiting)"
+        <button type="button" class="primary" [disabled]="busy || (physician && (!checkedQueue || !waiting || !!statusError))"
           (click)="action(physician ? 'claim-next' : 'queue')">{{physician ? 'Atender por vídeo' : 'Entrar na fila'}}</button>
       </div>
     </section>

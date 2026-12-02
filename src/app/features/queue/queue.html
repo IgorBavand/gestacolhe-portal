@@ -2,9 +2,21 @@
   <div><p class="breadcrumb"><app-icon name="queue"/>Atendimentos</p><h1>Fila de atendimentos</h1><p>Acompanhe o acolhimento obstétrico da sua unidade.</p></div>
   <button class="primary" (click)="start()"><app-icon name="plus"/>Abrir atendimento</button>
 </div>
+<section *ngIf="portal.unit?.canProvideTelecare && !portal.demoActive" class="panel stack" aria-labelledby="video-queue-title">
+  <div>
+    <h2 id="video-queue-title"><app-icon name="video"/> Fila de teleatendimento</h2>
+    <p *ngIf="videoWaiting !== null">{{videoWaiting}} {{videoWaiting === 1 ? 'paciente em espera' : 'pacientes em espera'}}</p>
+    <p *ngIf="videoWaiting === null && videoQueueLoading" role="status">Consultando a fila de vídeo…</p>
+    <p *ngIf="videoQueueError" class="error" role="alert">{{videoQueueError}}</p>
+  </div>
+  <div class="inline">
+    <a class="button" routerLink="/teleatendimento/medico">{{hasActiveVideo ? 'Retomar teleatendimento' : 'Abrir teleatendimento'}}</a>
+    <button type="button" [disabled]="videoQueueLoading" (click)="loadVideoQueue()">Atualizar fila de vídeo</button>
+  </div>
+</section>
 <section class="queue-board" aria-labelledby="queue-title">
   <div class="board-header">
-    <div><h2 id="queue-title">Atendimentos da unidade</h2><p class="updated"><app-icon name="clock"/>{{updated ? 'Atualizado às ' + (updated | date:'HH:mm') : 'Aguardando atualização'}}</p></div>
+    <div><h2 id="queue-title">Fila geral da unidade</h2><p class="updated"><app-icon name="clock"/>{{updated ? 'Atualizado às ' + (updated | date:'HH:mm') : 'Aguardando atualização'}}</p></div>
     <button (click)="load()" [disabled]="loading"><app-icon name="refresh"/>Atualizar fila</button>
   </div>
   <nav class="tabs" aria-label="Estados da fila">

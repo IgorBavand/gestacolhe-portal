@@ -46,6 +46,10 @@ export class TelecareComponent implements OnInit, OnDestroy {
   connectionNote = '';
   statusError = '';
   checkedQueue = false;
+  queueError = '';
+  get selectedUnitName() {
+    return this.physician ? this.portal.unit?.name : this.units.find(unit => unit.id === this.unitId)?.name;
+  }
   private tracks: LocalTrack[] = [];
   private pendingConnection?: ReturnType<typeof import('twilio-video')['connect']>;
   private timer?: Subscription;
@@ -85,6 +89,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
     this.consultation = null;
     this.error = '';
     this.statusError = '';
+    this.queueError = '';
     void this.refresh();
   }
 
@@ -96,9 +101,21 @@ export class TelecareComponent implements OnInit, OnDestroy {
     const terminal = this.consultation?.status === 'CLOSED' || this.consultation?.status === 'CANCELLED';
     this.refreshing = true;
     try {
+      const consultationRequest = this.refreshConsultation(revision, base, id, terminal);
+      if (this.physician) await Promise.all([consultationRequest, this.refreshWaiting(revision, base)]);
+      else await consultationRequest;
+    } finally {
+      this.refreshing = false;
+      if (!this.isCurrent(revision) && !this.busy && !this.destroyed) void this.refresh();
+    }
+  }
+
+  private async refreshConsultation(revision: number, base: string, id: string | undefined, terminal: boolean) {
+    try {
       const path = !this.physician && id && !terminal ? '/' + id : '/active';
       const result = await firstValueFrom(this.portal.request<Consultation | null>('GET', base + path));
       if (!this.isCurrent(revision)) return;
+      this.statusError = '';
       const expected = this.expectedEncounter;
       this.expectedEncounter = undefined;
       if (expected && result?.encounterId !== expected) {
@@ -111,23 +128,27 @@ export class TelecareComponent implements OnInit, OnDestroy {
         this.consultation = { ...this.consultation, status: 'CLOSED' };
       } else if (!result && !terminal) this.consultation = null;
       if (this.room && this.consultation?.status !== 'READY') this.disconnect();
-      if (this.physician) {
-        const queue = await firstValueFrom(this.portal.request<{ waiting: number }>('GET', base + '/queue'));
-        if (this.isCurrent(revision)) { this.waiting = queue.waiting; this.checkedQueue = true; }
-      }
-      if (this.isCurrent(revision)) this.statusError = '';
     } catch (error) {
-      if (this.isCurrent(revision)) {
-        this.statusError = message(error);
-        if (error instanceof HttpErrorResponse && (error.status === 403 || error.status === 404)) {
-          this.disconnect();
-          this.consultation = null;
-          this.checkedQueue = false;
-        }
+      if (!this.isCurrent(revision)) return;
+      this.statusError = message(error);
+      if (error instanceof HttpErrorResponse && (error.status === 403 || error.status === 404)) {
+        this.disconnect();
+        this.consultation = null;
       }
-    } finally {
-      this.refreshing = false;
-      if (!this.isCurrent(revision) && !this.busy && !this.destroyed) void this.refresh();
+    }
+  }
+
+  private async refreshWaiting(revision: number, base: string) {
+    try {
+      const queue = await firstValueFrom(this.portal.request<{ waiting: number }>('GET', base + '/queue'));
+      if (!this.isCurrent(revision)) return;
+      this.waiting = queue.waiting;
+      this.checkedQueue = true;
+      this.queueError = '';
+    } catch (error) {
+      if (!this.isCurrent(revision)) return;
+      this.checkedQueue = false;
+      this.queueError = message(error);
     }
   }
 
