@@ -25,7 +25,8 @@ describe('Teleatendimento', () => {
     const room = {
       participants: new Map([['patient', participant]]),
       on: jasmine.createSpy('on'), removeAllListeners: jasmine.createSpy('removeAllListeners'),
-      disconnect: jasmine.createSpy('disconnect')
+      disconnect: jasmine.createSpy('disconnect'),
+      localParticipant: { publishTrack: jasmine.createSpy('publishTrack').and.resolveTo(), unpublishTrack: jasmine.createSpy('unpublishTrack') }
     };
     const stop = jasmine.createSpy('stop');
     const localTrack = { kind: 'audio', stop, detach: () => [] };
@@ -83,7 +84,17 @@ describe('Teleatendimento', () => {
     expect(clinical.panel).toBe('triage');
     clinical.triage!.form.controls.complaint.setValue('Queixa sintética ainda em edição');
 
+    page.querySelector<HTMLButtonElement>('button[aria-label="Câmera"]')!.click();
+    page.querySelector<HTMLButtonElement>('button[aria-label="Microfone"]')!.click();
     await component.connect();
+    expect(sdk.createLocalTracks).not.toHaveBeenCalled();
+    await component.toggleMedia('audio');
+    expect(sdk.createLocalTracks).toHaveBeenCalledWith({ audio: true, video: false, logLevel: 'off' });
+    expect(room.localParticipant.publishTrack).toHaveBeenCalledWith(localTrack);
+    expect(component.microphone).toBeTrue();
+    await component.toggleMedia('audio');
+    expect(room.localParticipant.unpublishTrack).toHaveBeenCalledWith(localTrack);
+    expect(component.microphone).toBeFalse();
     fixture.detectChanges();
     expect(sdk.connect).toHaveBeenCalledWith('test-video-token', jasmine.objectContaining({ name: 'room-sid' }));
     expect(page.querySelector('.call-column .video-stage video')).toBe(video);

@@ -22,11 +22,11 @@
           <span class="video-label">Você</span>
         </div>
       </div>
-      <div *ngIf="room" class="inline">
-        <button type="button" aria-label="Microfone" [attr.aria-pressed]="microphone" (click)="toggleMicrophone()">Microfone {{microphone ? 'ligado' : 'desligado'}}</button>
-        <button type="button" aria-label="Câmera" [attr.aria-pressed]="camera" (click)="toggleCamera()">Câmera {{camera ? 'ligada' : 'desligada'}}</button>
-        <button type="button" *ngIf="playbackBlocked" (click)="resumePlayback()">Reproduzir áudio e vídeo</button>
-        <button type="button" (click)="disconnect()">Sair do vídeo</button>
+      <div *ngIf="room || consultation?.status === 'READY'" class="inline">
+        <button type="button" aria-label="Microfone" [attr.aria-pressed]="microphone" [disabled]="busy || changingMedia" (click)="toggleMedia('audio')">Microfone {{microphone ? 'ligado' : 'desligado'}}</button>
+        <button type="button" aria-label="Câmera" [attr.aria-pressed]="camera" [disabled]="busy || changingMedia" (click)="toggleMedia('video')">Câmera {{camera ? 'ligada' : 'desligada'}}</button>
+        <button type="button" *ngIf="room && playbackBlocked" (click)="resumePlayback()">Reproduzir áudio e vídeo</button>
+        <button *ngIf="room" type="button" (click)="disconnect()">Sair do vídeo</button>
       </div>
     </section>
 

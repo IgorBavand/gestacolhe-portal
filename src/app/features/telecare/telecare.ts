@@ -7,7 +7,7 @@ import { EncounterComponent } from '../encounters/encounter';
 import { Confirmation } from '../../core/confirmation';
 import { message, Portal } from '../../core/session';
 import { IconComponent } from '../../shared/icon';
-import type { LocalAudioTrack, LocalTrack, LocalVideoTrack, RemoteParticipant, RemoteTrack, Room } from 'twilio-video';
+import type { LocalTrack, RemoteParticipant, RemoteTrack, Room } from 'twilio-video';
 
 type Status = 'WAITING' | 'PREPARING' | 'READY' | 'CLOSING' | 'CLOSED' | 'CANCELLED';
 interface Consultation { id: string; status: Status; requestedAt: string; encounterId?: string | null }
@@ -36,6 +36,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
   busy = false;
   camera = true;
   microphone = true;
+  changingMedia = false;
   peerConnected = false;
   peerVideo = false;
   playbackBlocked = false;
@@ -202,18 +203,18 @@ export class TelecareComponent implements OnInit, OnDestroy {
     this.busy = true;
     this.error = '';
     const consultationId = this.consultation.id;
-    this.connectionNote = 'Aguardando acesso à câmera e ao microfone…';
+    this.connectionNote = this.camera || this.microphone ? 'Aguardando acesso aos dispositivos selecionados…' : 'Conectando à sala…';
     try {
       const video = await this.loadVideo();
       if (this.destroyed) return;
-      const tracks = await video.createLocalTracks({ audio: true, video: { width: 640 }, logLevel: 'off' });
+      const tracks = this.camera || this.microphone
+        ? await video.createLocalTracks({ audio: this.microphone, video: this.camera ? { width: 640 } : false, logLevel: 'off' })
+        : [];
       if (this.destroyed) {
         tracks.forEach(track => { if (track.kind !== 'data') track.stop(); });
         return;
       }
       this.tracks = tracks;
-      this.camera = true;
-      this.microphone = true;
       this.connectionNote = 'Conectando à sala…';
       const access = await firstValueFrom(this.portal.request<VideoAccess>('POST',
         this.base + '/' + consultationId + '/video-token'));
@@ -226,14 +227,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
         return;
       }
       this.room = room;
-      for (const track of tracks) {
-        if (track.kind === 'video') {
-          const element = track.attach();
-          element.muted = true;
-          element.setAttribute('playsinline', '');
-          this.localMedia.nativeElement.appendChild(element);
-        }
-      }
+      tracks.forEach(track => this.previewLocal(track));
       room.participants.forEach(participant => this.attachParticipant(participant));
       room.on('participantConnected', participant => this.attachParticipant(participant));
       room.on('participantDisconnected', participant => {
@@ -315,14 +309,62 @@ export class TelecareComponent implements OnInit, OnDestroy {
     this.remoteMedia.nativeElement.querySelectorAll<HTMLMediaElement>('audio, video').forEach(element => void this.play(element));
   }
 
-  toggleCamera() {
-    const track = this.tracks.find((item): item is LocalVideoTrack => item.kind === 'video');
-    if (track) { this.camera = !this.camera; track.enable(this.camera); }
+  private previewLocal(track: LocalTrack) {
+    if (track.kind !== 'video') return;
+    const element = track.attach();
+    element.muted = true;
+    element.setAttribute('playsinline', '');
+    this.localMedia.nativeElement.appendChild(element);
   }
 
-  toggleMicrophone() {
-    const track = this.tracks.find((item): item is LocalAudioTrack => item.kind === 'audio');
-    if (track) { this.microphone = !this.microphone; track.enable(this.microphone); }
+  async toggleMedia(kind: 'audio' | 'video') {
+    if (this.busy || this.changingMedia) return;
+    const control = kind === 'audio' ? 'microphone' : 'camera';
+    const room = this.room;
+    if (!room) {
+      this[control] = !this[control];
+      return;
+    }
+
+    const current = this.tracks.find(track => track.kind === kind);
+    if (current && current.kind !== 'data') {
+      current.stop();
+      room.localParticipant.unpublishTrack(current);
+      current.detach().forEach(element => element.remove());
+      this.tracks = this.tracks.filter(track => track !== current);
+      this[control] = false;
+      return;
+    }
+
+    this.changingMedia = true;
+    this.error = '';
+    try {
+      const video = await this.loadVideo();
+      if (this.room !== room) return;
+      const tracks = await video.createLocalTracks({
+        audio: kind === 'audio', video: kind === 'video' ? { width: 640 } : false, logLevel: 'off'
+      });
+      for (const track of tracks) {
+        if (track.kind === 'data') continue;
+        if (this.room !== room) { track.stop(); continue; }
+        this.tracks.push(track);
+        try {
+          await room.localParticipant.publishTrack(track);
+        } catch (error) {
+          track.stop();
+          this.tracks = this.tracks.filter(item => item !== track);
+          throw error;
+        }
+        if (this.room === room) {
+          this.previewLocal(track);
+          this[control] = true;
+        }
+      }
+    } catch {
+      if (this.room === room) this.error = `Não foi possível ativar ${kind === 'audio' ? 'o microfone' : 'a câmera'}. Confira a permissão no navegador.`;
+    } finally {
+      this.changingMedia = false;
+    }
   }
 
   disconnect() {
