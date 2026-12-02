@@ -12,7 +12,7 @@ describe('Teleatendimento', () => {
   const consultation = { id: 'consultation', status: 'READY', requestedAt: '2026-01-01T12:00:00Z', encounterId: 'encounter' };
   const unit = { id: 'unit', name: 'Unidade de teste', role: 'CLINICIAN', canProvideTelecare: true };
 
-  it('shows the patient video and keeps the same clinical editor after leaving or closing the call', async () => {
+  it('opens the clinical workspace on joining and preserves the editor after leaving or closing the call', async () => {
     const video = document.createElement('video');
     spyOn(video, 'play').and.resolveTo();
     const remoteTrack = {
@@ -87,9 +87,8 @@ describe('Teleatendimento', () => {
     expect(request).toHaveBeenCalledWith('POST', '/units/unit/telecare/physician/consultation/claim');
     expect(request).toHaveBeenCalledWith('POST', '/units/unit/telecare/physician/consultation/start');
     expect(page.querySelector('.call-column [aria-labelledby="video-heading"]')?.hasAttribute('hidden')).toBeFalse();
-    const clinical = fixture.debugElement.query(By.directive(EncounterComponent)).componentInstance as EncounterComponent;
-    expect(clinical.panel).toBe('triage');
-    clinical.triage!.form.controls.complaint.setValue('Queixa sintética ainda em edição');
+    expect(page.querySelector('h1')?.textContent).toBe('Teleatendimento');
+    expect(fixture.debugElement.query(By.directive(EncounterComponent))).toBeNull();
 
     page.querySelector<HTMLButtonElement>('button[aria-label="Câmera"]')!.click();
     page.querySelector<HTMLButtonElement>('button[aria-label="Microfone"]')!.click();
@@ -103,6 +102,24 @@ describe('Teleatendimento', () => {
     expect(room.localParticipant.unpublishTrack).toHaveBeenCalledWith(localTrack);
     expect(component.microphone).toBeFalse();
     fixture.detectChanges();
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+    expect(page.querySelector('h1')?.textContent).toBe('Atendimento por vídeo');
+    expect(page.querySelector('.with-record > .call-column + .clinical-column')).not.toBeNull();
+    const layout = page.querySelector('.with-record')!.getBoundingClientRect();
+    const callPane = page.querySelector('.call-column')!.getBoundingClientRect();
+    const recordPane = page.querySelector('.clinical-column')!.getBoundingClientRect();
+    if (window.matchMedia('(max-width: 640px) and (orientation: portrait)').matches) {
+      expect(callPane.height).toBeCloseTo(layout.height / 2, 0);
+      expect(recordPane.top).toBeCloseTo(callPane.bottom, 0);
+    } else {
+      expect(callPane.width).toBeCloseTo(layout.width / 2, 0);
+      expect(recordPane.left).toBeCloseTo(callPane.right, 0);
+    }
+    const clinical = fixture.debugElement.query(By.directive(EncounterComponent)).componentInstance as EncounterComponent;
+    expect(clinical.panel).toBe('triage');
+    clinical.triage!.form.controls.complaint.setValue('Queixa sintética ainda em edição');
     expect(sdk.connect).toHaveBeenCalledWith('test-video-token', jasmine.objectContaining({ name: 'room-sid' }));
     expect(page.querySelector('.call-column .video-stage video')).toBe(video);
     expect(page.querySelector('.clinical-column textarea')).toBeTruthy();
@@ -118,6 +135,14 @@ describe('Teleatendimento', () => {
     expect(component.consultation?.status).toBe('CLOSED');
     expect(component.clinical).toBe(clinical);
     expect(clinical.triage?.form.controls.complaint.value).toBe('Queixa sintética ainda em edição');
+    const canLeave = spyOn(clinical, 'canLeave').and.resolveTo(false);
+    await component.returnToVideoQueue();
+    expect(component.clinical).toBe(clinical);
+    canLeave.and.resolveTo(true);
+    await component.returnToVideoQueue();
+    fixture.detectChanges();
+    expect(page.querySelector('h1')?.textContent).toBe('Teleatendimento');
+    expect(fixture.debugElement.query(By.directive(EncounterComponent))).toBeNull();
   });
 
   it('alerts the patient and checks current availability when the patient tries to join', async () => {

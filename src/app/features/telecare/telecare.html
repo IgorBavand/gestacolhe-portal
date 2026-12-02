@@ -1,4 +1,4 @@
-<header class="page-heading">
+<header class="page-heading" *ngIf="!inClinicalWorkspace">
   <div>
     <h1>{{physician ? 'Teleatendimento' : 'Seu atendimento por vídeo'}}</h1>
     <p *ngIf="!consultation?.encounterId">{{physician ? 'Selecione uma paciente na fila da sua unidade.' : 'Entre na fila e aguarde a liberação da sala pelo médico.'}}</p>
@@ -6,10 +6,11 @@
   <button type="button" *ngIf="!physician" (click)="portal.logout()"><app-icon name="logout"/>Sair</button>
 </header>
 
-<div class="telecare-layout" [class.with-record]="clinicalIds.length > 0">
+<div class="telecare-layout" [class.with-record]="inClinicalWorkspace" [class.call-setup]="physician && !inClinicalWorkspace">
   <div class="call-column">
-    <section class="panel stack" [hidden]="!consultation?.encounterId && !room && consultation?.status !== 'READY'" aria-labelledby="video-heading">
-      <h2 id="video-heading"><app-icon name="video"/> Videochamada</h2>
+    <section class="panel stack call-video" [hidden]="!consultation?.encounterId && !room && consultation?.status !== 'READY'" aria-labelledby="video-heading">
+      <h1 *ngIf="inClinicalWorkspace; else videoTitle" id="video-heading">Atendimento por vídeo</h1>
+      <ng-template #videoTitle><h2 id="video-heading"><app-icon name="video"/> Videochamada</h2></ng-template>
       <div class="video-stage">
         <div #remoteMedia class="video-media" [class.camera-off]="!peerVideo"></div>
         <div class="video-empty" *ngIf="!room || !peerVideo">
@@ -30,8 +31,8 @@
       </div>
     </section>
 
-    <section class="panel stack" aria-labelledby="telecare-status">
-      <h2 id="telecare-status">Situação do atendimento</h2>
+    <section class="panel stack call-status" aria-labelledby="telecare-status">
+      <h2 id="telecare-status" [class.call-status-title]="inClinicalWorkspace">Situação do atendimento</h2>
       <label *ngIf="!physician && units.length > 1">
         Unidade
         <select #unit [value]="unitId" [disabled]="busy || !!room" (change)="selectUnit(unit.value)">
@@ -39,14 +40,14 @@
           <option *ngFor="let item of units" [value]="item.id">{{item.name}}</option>
         </select>
       </label>
-      <p *ngIf="selectedUnitName as name"><app-icon name="building"/> {{name}}</p>
+      <p *ngIf="!inClinicalWorkspace && selectedUnitName as name"><app-icon name="building"/> {{name}}</p>
       <p *ngIf="error" class="error" role="alert">{{error}}</p>
       <p *ngIf="statusError" class="error" role="alert">{{statusError}} <button type="button" [disabled]="busy" (click)="refresh()">Atualizar estado</button></p>
-      <p *ngIf="physician && queueError" class="error" role="alert">{{queueError}}
+      <p *ngIf="physician && !inClinicalWorkspace && queueError" class="error" role="alert">{{queueError}}
         <button type="button" [disabled]="busy" (click)="refresh()">Atualizar fila de vídeo</button>
       </p>
-      <p *ngIf="physician && checkedQueue">{{waiting}} {{waiting === 1 ? 'paciente em espera' : 'pacientes em espera'}}</p>
-      <p *ngIf="physician && !checkedQueue && !queueError">Consultando a fila de vídeo…</p>
+      <p *ngIf="physician && !inClinicalWorkspace && checkedQueue">{{waiting}} {{waiting === 1 ? 'paciente em espera' : 'pacientes em espera'}}</p>
+      <p *ngIf="physician && !inClinicalWorkspace && !checkedQueue && !queueError">Consultando a fila de vídeo…</p>
       <p *ngIf="!physician && !room && (consultation?.status === 'PREPARING' || consultation?.status === 'READY')"
         class="notice" role="alert"><strong>É a sua vez.</strong> O médico chamou você para o atendimento.</p>
       <div *ngIf="!physician && !room && !soundEnabled && (consultation?.status === 'WAITING' || consultation?.status === 'PREPARING' || consultation?.status === 'READY')">
@@ -66,7 +67,7 @@
           </div>
         </ng-container>
         <ng-container *ngSwitchCase="'READY'">
-          <p role="status">{{room ? (peerConnected ? 'Chamada em andamento.' : 'Aguardando a outra pessoa na sala.') : canJoinVideo ? 'Sala disponível.' : 'A entrada será liberada quando o médico estiver na sala.'}}</p>
+          <p *ngIf="!inClinicalWorkspace" role="status">{{room ? (peerConnected ? 'Chamada em andamento.' : 'Aguardando a outra pessoa na sala.') : canJoinVideo ? 'Sala disponível.' : 'A entrada será liberada quando o médico estiver na sala.'}}</p>
           <div class="inline">
             <button *ngIf="!room" type="button" class="primary" [disabled]="busy" (click)="connect()">Entrar na videochamada</button>
             <button *ngIf="physician" type="button" [disabled]="busy" (click)="action('close')">Encerrar sala</button>
@@ -80,7 +81,12 @@
         <p *ngSwitchCase="'CANCELLED'" role="status">O atendimento foi cancelado.</p>
       </ng-container>
       <p *ngIf="connectionNote" role="status">{{connectionNote}}</p>
-      <ng-container *ngIf="unitId && (!consultation || consultation.status === 'CLOSED' || consultation.status === 'CANCELLED')">
+      <div *ngIf="canReturnToVideoQueue">
+        <button type="button" [disabled]="busy" (click)="returnToVideoQueue()">
+          <app-icon name="back"/>Voltar à fila de vídeo
+        </button>
+      </div>
+      <ng-container *ngIf="!inClinicalWorkspace && unitId && (!consultation || consultation.status === 'CLOSED' || consultation.status === 'CANCELLED')">
         <div *ngIf="!physician; else selectPatient" class="inline">
           <button type="button" class="primary" [disabled]="busy" (click)="enableAlertSound(); action('queue')">Entrar na fila</button>
         </div>

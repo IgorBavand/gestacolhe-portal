@@ -74,6 +74,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
   private readonly loadVideo = inject(LOAD_VIDEO);
   private revision = 0;
   private expectedEncounter?: string;
+  private openedEncounter?: string;
 
   constructor(public portal: Portal, private route: ActivatedRoute, private confirmation: Confirmation, private router: Router) {
     const encounterId = router.getCurrentNavigation()?.extras.state?.['encounterId'];
@@ -81,9 +82,24 @@ export class TelecareComponent implements OnInit, OnDestroy {
   }
   canLeave() { return this.clinical?.canLeave() ?? true; }
   trackClinical(_index: number, id: string) { return id; }
+  get inClinicalWorkspace() {
+    return this.physician && !!this.openedEncounter && this.consultation?.encounterId === this.openedEncounter;
+  }
+
   get clinicalIds() {
-    const id = this.physician ? this.consultation?.encounterId : null;
-    return id ? [id] : [];
+    return this.inClinicalWorkspace && this.openedEncounter ? [this.openedEncounter] : [];
+  }
+
+  get canReturnToVideoQueue() {
+    return this.inClinicalWorkspace && (this.consultation?.status === 'CLOSED' || this.consultation?.status === 'CANCELLED');
+  }
+
+  async returnToVideoQueue() {
+    if (!this.canReturnToVideoQueue || !await this.canLeave()) return;
+    if (!this.canReturnToVideoQueue || this.busy || this.destroyed) return;
+    this.openedEncounter = undefined;
+    this.error = '';
+    void this.refresh();
   }
   private get base() { return '/units/' + encodeURIComponent(this.unitId) + '/telecare/' + (this.physician ? 'physician' : 'patient'); }
 
@@ -176,6 +192,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
         void this.router.navigate(['/unidades', this.unitId, 'atendimentos', expected], { replaceUrl: true });
         return;
       }
+      if (expected) this.openedEncounter = expected;
       // A terminal consultation can still have a clinical record open after /active returns 204.
       if (result && (!this.clinical || this.consultation?.id === result.id)) this.consultation = result;
       else if (this.physician && this.consultation?.encounterId && !terminal) {
@@ -297,6 +314,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
         return;
       }
       this.room = room;
+      if (this.physician) this.openedEncounter = this.consultation.encounterId || undefined;
       tracks.forEach(track => this.previewLocal(track));
       room.participants.forEach(participant => this.attachParticipant(participant));
       room.on('participantConnected', participant => this.attachParticipant(participant));

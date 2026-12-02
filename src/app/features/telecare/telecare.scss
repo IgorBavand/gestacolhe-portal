@@ -1,25 +1,55 @@
 :host { display: block; }
 :host-context(.auth-shell) { max-width: 52rem; margin-inline: auto; padding: clamp(1rem, 3vw, 2rem); }
 .telecare-layout { display: grid; gap: clamp(1rem, 2vw, 1.5rem); align-items: start; }
-.with-record { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
 .call-column, .clinical-column { min-width: 0; }
+.call-setup { max-width: 44rem; }
+.call-setup .video-stage { max-height: 15rem; }
 .video-stage { position: relative; overflow: hidden; background: #122021; color: #f1f7f6; border-radius: .65rem; aspect-ratio: 16 / 10; }
 .video-media { position: absolute; inset: 0; }
 .video-empty { position: absolute; inset: 0; display: grid; justify-items: center; align-content: center; gap: .5rem; padding: 1rem; text-align: center; }
 .video-empty p { color: inherit; }
 .video-label { position: absolute; left: .5rem; bottom: .5rem; padding: .1rem .45rem; background: #172a2a; color: white; border-radius: .25rem; font-size: .8rem; }
 .self-view { position: absolute; right: .6rem; bottom: .6rem; width: 27%; aspect-ratio: 4 / 3; border-radius: .4rem; overflow: hidden; background: #203536; border: 1px solid #8aaba8; }
-@media (min-width: 1000px) {
-  .with-record .call-column {
-    position: sticky; top: 1rem;
-    max-height: calc(100vh - 2rem);
-    max-height: calc(100dvh - 2rem);
-    overflow: auto;
-    padding: .25rem;
-  }
+.with-record {
+  height: 100vh;
+  height: 100dvh;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0;
 }
-@media (max-width: 999px) {
-  .with-record { grid-template-columns: minmax(0, 1fr); }
+.with-record .call-column {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  padding: clamp(.75rem, 2vw, 1.5rem);
+  background: var(--color-canvas);
+  border-inline-end: 1px solid var(--line);
+}
+.with-record .call-column > .panel {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.with-record .call-video {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.with-record h1 { font-size: clamp(1.15rem, 2vw, 1.6rem); }
+.with-record .video-stage { flex: 1; min-height: 5rem; aspect-ratio: auto; }
+.with-record .call-column > .call-status { gap: .5rem; margin-top: .65rem; }
+.call-status-title { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.clinical-column { overflow: auto; padding: 0 clamp(.75rem, 2vw, 1.5rem) 1rem; }
+
+@media (max-width: 640px) and (orientation: portrait) {
+  .with-record {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+  .with-record .call-column { border-inline-end: 0; border-block-end: 1px solid var(--line); }
 }
 
 .waiting-patient {

@@ -56,6 +56,11 @@ button:disabled { opacity: .58; cursor: default; }
 .inline { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
 .demo-label { color: #435f57; background: #edf5f0; border-radius: 20px; padding: .22rem .65rem; font-size: .8rem; }
 .content { max-width: 1440px; margin: auto; padding: clamp(1rem, 3.6vw, 3rem); }
+.shell:has(app-telecare .with-record) { display: block; min-height: 0; }
+.shell:has(app-telecare .with-record) > .sidebar,
+.shell:has(app-telecare .with-record) > .workspace > .topbar,
+.shell:has(app-telecare .with-record) .content > .notice { display: none; }
+.shell:has(app-telecare .with-record) .content { max-width: none; padding: 0; }
 .page-heading { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.55rem; }
 .page-heading h1 { margin: .18rem 0 .45rem; }
 .breadcrumb { display: flex; align-items: center; gap: .35rem; color: var(--color-primary); font-size: .875rem; font-weight: 700; }
