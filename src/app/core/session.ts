@@ -1,13 +1,14 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { firstValueFrom, Observable, tap, throwError } from 'rxjs';
+import { catchError, defer, finalize, firstValueFrom, map, Observable, of, shareReplay, switchMap, tap, throwError } from 'rxjs';
 import { Encounter, Session, Status, Unit } from './models';
 import { encounterDestination, internalDestination } from './destination';
 import { DemoApi } from './demo';
 
 interface Oidc { clientId: string; authorizationEndpoint: string; tokenEndpoint: string; endSessionEndpoint?: string; scope?: string }
 interface Config { apiBase: string; oidc: Oidc | null; demo: boolean }
+interface TokenResponse { access_token: string; id_token?: string; refresh_token?: string; expires_in?: number }
 interface LoginTransaction { state: string; verifier: string; startedAt: number; destination?: string }
 const patientSwitchKey = 'gestacolhe.oidc.switch-patient';
 const transactionKey = 'gestacolhe.oidc.transaction';
@@ -41,6 +42,11 @@ export class Portal {
   changingUnit = false;
   private token = '';
   private idToken = '';
+  private refreshToken = '';
+  private expiresAt = 0;
+  private refreshBefore = 0;
+  private refreshRequest?: Observable<string>;
+  private sessionVersion = 0;
   private demo: DemoApi | null = null;
 
   constructor(private http: HttpClient, private router: Router) {}
@@ -76,11 +82,9 @@ export class Portal {
         grant_type: 'authorization_code', client_id: oidc.clientId, code: locationUrl.searchParams.get('code')!,
         redirect_uri: this.redirectUri, code_verifier: transaction.verifier
       });
-      const response = await firstValueFrom(this.http.post<{ access_token: string; id_token?: string }>(oidc.tokenEndpoint, body.toString(), {
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
-      }));
-      this.token = response.access_token;
-      this.idToken = response.id_token || '';
+      const response = await firstValueFrom(this.exchangeToken(oidc, body));
+      this.acceptTokens(response);
+      this.expired = false;
       this.destination = internalDestination(transaction.destination);
       if (this.destination === '/teleatendimento/paciente') {
         const units = await firstValueFrom(this.request<{ id: string; name: string }[]>('GET', '/telecare/patient/units'));
@@ -89,7 +93,7 @@ export class Portal {
           this.patientAccountUnlinked = true;
           this.unlinkedAccountLabel = accountLabel(this.idToken);
           this.error = 'A conta usada não tem vínculo de paciente. Troque para a conta vinculada ao cadastro ou solicite o vínculo à unidade.';
-          this.token = '';
+          this.clearTokens();
           return;
         }
         this.patientUnits = units;
@@ -99,7 +103,7 @@ export class Portal {
         await this.loadSession();
       }
     } catch (error) {
-      this.token = '';
+      this.clearTokens();
       this.idToken = '';
       this.patientUnits = null;
       this.error = error instanceof HttpErrorResponse && error.status === 403
@@ -189,7 +193,7 @@ export class Portal {
     this.patientAccountUnlinked = false;
     this.unlinkedAccountLabel = '';
     this.demo = null;
-    this.token = '';
+    this.clearTokens();
     this.idToken = '';
     this.error = '';
     this.expired = expired;
@@ -217,13 +221,83 @@ export class Portal {
     if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname.replace(/\/$/, '') + '/')) {
       return throwError(() => new Error('Destino da API inválido.'));
     }
-    const token = this.token;
-    let headers = new HttpHeaders();
-    if (token) headers = headers.set('Authorization', 'Bearer ' + token);
-    if (key) headers = headers.set('Idempotency-Key', key);
-    return this.http.request<T>(method, url.href, { body, headers }).pipe(
-      tap({ error: error => { if (error.status === 401 && token && token === this.token) this.logout(true); } })
+    return defer(() => {
+      const version = this.sessionVersion;
+      const send = (token: string) => {
+        let headers = new HttpHeaders();
+        if (token) headers = headers.set('Authorization', 'Bearer ' + token);
+        if (key) headers = headers.set('Idempotency-Key', key);
+        return this.http.request<T>(method, url.href, { body, headers });
+      };
+      const access = this.refreshToken && this.expiresAt && Date.now() >= this.refreshBefore
+        ? this.refreshAccess(version) : of(this.token);
+      return access.pipe(switchMap(token => send(token).pipe(catchError(error => {
+        if (!(error instanceof HttpErrorResponse) || error.status !== 401 || !token || version !== this.sessionVersion) {
+          return throwError(() => error);
+        }
+        const renewed = token === this.token ? this.refreshAccess(version) : of(this.token);
+        return renewed.pipe(switchMap(freshToken => send(freshToken).pipe(tap({
+          error: retryError => {
+            if (retryError.status === 401 && version === this.sessionVersion && freshToken === this.token) this.logout(true);
+          }
+        }))));
+      }))));
+    });
+  }
+
+  private exchangeToken(oidc: Oidc, body: URLSearchParams) {
+    return this.http.post<TokenResponse>(oidc.tokenEndpoint, body.toString(), {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+    });
+  }
+
+  private acceptTokens(response: TokenResponse) {
+    if (!response.access_token) throw new Error('O provedor retornou uma sessão inválida.');
+    this.token = response.access_token;
+    this.idToken = response.id_token || this.idToken;
+    this.refreshToken = response.refresh_token || this.refreshToken;
+    const seconds = response.expires_in;
+    this.expiresAt = typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0
+      ? Date.now() + seconds * 1000 : 0;
+    this.refreshBefore = this.expiresAt ? this.expiresAt - Math.min(30000, seconds! * 100) : 0;
+  }
+
+  private refreshAccess(version: number): Observable<string> {
+    if (this.refreshRequest) return this.refreshRequest;
+    const oidc = this.config?.oidc;
+    const refreshToken = this.refreshToken;
+    if (!oidc || !refreshToken) {
+      this.logout(true);
+      return throwError(() => new HttpErrorResponse({ status: 401 }));
+    }
+
+    const body = new URLSearchParams({
+      grant_type: 'refresh_token', client_id: oidc.clientId, refresh_token: refreshToken
+    });
+    this.refreshRequest = this.exchangeToken(oidc, body).pipe(
+      map(response => {
+        if (version !== this.sessionVersion) throw new Error('A sessão foi encerrada.');
+        this.acceptTokens(response);
+        return this.token;
+      }),
+      catchError(error => {
+        if (version === this.sessionVersion && error instanceof HttpErrorResponse &&
+            (error.status === 401 || error.error?.error === 'invalid_grant')) this.logout(true);
+        return throwError(() => error);
+      }),
+      finalize(() => { if (version === this.sessionVersion) this.refreshRequest = undefined; }),
+      shareReplay({ bufferSize: 1, refCount: false })
     );
+    return this.refreshRequest;
+  }
+
+  private clearTokens() {
+    this.sessionVersion++;
+    this.token = '';
+    this.refreshToken = '';
+    this.expiresAt = 0;
+    this.refreshBefore = 0;
+    this.refreshRequest = undefined;
   }
 
   records<T>(method: string, path: string, body?: unknown, key?: string) {
