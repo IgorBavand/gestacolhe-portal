@@ -340,6 +340,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
     this.busy = true;
     this.error = '';
     let openingRoom = action === 'start';
+    let connectAfterAction = false;
     if (action === 'claim' || openingRoom) this.connectionNote = 'Preparando a sala de vídeo…';
     try {
       const result = await firstValueFrom(this.portal.request<Consultation | null>('POST',
@@ -359,6 +360,8 @@ export class TelecareComponent implements OnInit, OnDestroy {
       if (action === 'close' || action === 'cancel') this.disconnect();
       if (!this.physician && action === 'cancel') this.loadHistory(0);
       if (action === 'claim' && !result) this.connectionNote = 'Nenhuma paciente disponível na fila.';
+      connectAfterAction = this.physician && (action === 'claim' || action === 'start') &&
+        !!result && this.consultation?.status === 'READY';
     } catch (error) {
       if (!this.destroyed) {
         this.connectionNote = '';
@@ -371,7 +374,8 @@ export class TelecareComponent implements OnInit, OnDestroy {
       }
     } finally {
       this.busy = false;
-      void this.refresh();
+      if (connectAfterAction) await this.connect();
+      else void this.refresh();
     }
   }
 

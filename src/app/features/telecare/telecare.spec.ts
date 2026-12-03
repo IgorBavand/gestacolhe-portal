@@ -88,18 +88,16 @@ describe('Teleatendimento', () => {
     page.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click();
     fixture.detectChanges();
     expect(attend.disabled).toBeFalse();
+    component.camera = false;
+    component.microphone = false;
     attend.click();
-    for (let attempt = 0; attempt < 6; attempt++) await Promise.resolve();
+    await new Promise(resolve => setTimeout(resolve, 0));
     fixture.detectChanges();
     expect(request).toHaveBeenCalledWith('POST', '/units/unit/telecare/physician/consultation/claim');
     expect(request).toHaveBeenCalledWith('POST', '/units/unit/telecare/physician/consultation/start');
     expect(page.querySelector('.call-column [aria-labelledby="video-heading"]')?.hasAttribute('hidden')).toBeFalse();
-    expect(page.querySelector('h1')?.textContent).toBe('Teleatendimento');
-    expect(fixture.debugElement.query(By.directive(EncounterComponent))).toBeNull();
-
-    page.querySelector<HTMLButtonElement>('button[aria-label="Câmera"]')!.click();
-    page.querySelector<HTMLButtonElement>('button[aria-label="Microfone"]')!.click();
-    await component.connect();
+    expect(page.querySelector('h1')?.textContent).toBe('Atendimento por vídeo');
+    expect(sdk.connect).toHaveBeenCalledTimes(1);
     expect(sdk.createLocalTracks).not.toHaveBeenCalled();
     await component.toggleMedia('audio');
     expect(sdk.createLocalTracks).toHaveBeenCalledWith({ audio: true, video: false, logLevel: 'off' });
