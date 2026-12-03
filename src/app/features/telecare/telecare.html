@@ -35,8 +35,8 @@
   </button>
 </section>
 
-<div class="telecare-layout" [class.with-record]="inClinicalWorkspace" [class.call-setup]="physician && !inClinicalWorkspace"
-  [class.patient-dashboard]="!physician && urgentCareOpen && !room" [class.patient-in-call]="!physician && !!room">
+<div class="telecare-layout" [class.with-record]="inClinicalWorkspace"
+  [class.history-dashboard]="!room && !inClinicalWorkspace && (physician || urgentCareOpen)" [class.patient-in-call]="!physician && !!room">
   <div class="call-column" [attr.id]="physician ? null : 'patient-urgent-care'" [hidden]="!physician && !urgentCareOpen">
     <section class="panel stack call-video"
       [hidden]="physician ? !consultation?.encounterId && !room && consultation?.status !== 'READY' : !room"
@@ -167,9 +167,9 @@
     </section>
   </div>
 
-  <section *ngIf="!physician && !room" class="panel stack patient-history" aria-labelledby="patient-history-heading"
+  <section *ngIf="!room && !inClinicalWorkspace" class="panel stack consultation-history" aria-labelledby="consultation-history-heading"
     [attr.aria-busy]="historyLoading">
-    <h2 id="patient-history-heading"><app-icon name="clock"/> Histórico de consultas</h2>
+    <h2 id="consultation-history-heading"><app-icon name="clock"/> Histórico de consultas</h2>
     <p *ngIf="historyLoading" role="status">Carregando consultas…</p>
     <div *ngIf="historyError" class="error stack" role="alert">
       <p>{{historyError}}</p>
@@ -181,13 +181,31 @@
     </div>
     <ul *ngIf="history.length" class="history-list">
       <li *ngFor="let item of history; trackBy: trackHistory">
-        <div class="history-entry">
-          <time [attr.datetime]="item.requestedAt">{{item.requestedAt | date:'dd/MM/yyyy'}} às {{item.requestedAt | date:'HH:mm'}}</time>
-          <small>{{item.unitName}}</small>
-        </div>
-        <span class="badge" [attr.data-status]="item.status">{{item.status === 'CLOSED' ? 'Concluída' : 'Cancelada'}}</span>
-        <app-patient-prescriptions *ngIf="item.hasPrescriptions" class="history-prescriptions"
-          [unitId]="item.unitId" [consultationId]="item.id"/>
+        <details>
+          <summary>
+            <span class="history-summary">
+              <span class="history-entry">
+                <strong>{{physician ? item.patientName : item.unitName}}</strong>
+                <small><time [attr.datetime]="item.requestedAt">{{item.requestedAt | date:'dd/MM/yyyy'}} às {{item.requestedAt | date:'HH:mm'}}</time></small>
+              </span>
+              <span class="badge" [attr.data-status]="item.status">{{item.status === 'CLOSED' ? 'Concluída' : 'Cancelada'}}</span>
+            </span>
+          </summary>
+          <div class="stack history-details">
+            <p *ngIf="physician"><strong>Unidade</strong> {{item.unitName}}</p>
+            <p *ngIf="!physician && item.physicianName"><strong>Profissional</strong> {{item.physicianName}}</p>
+            <p *ngIf="item.finishedAt"><strong>Encerramento</strong>
+              <time [attr.datetime]="item.finishedAt">{{item.finishedAt | date:'dd/MM/yyyy, HH:mm'}}</time>
+            </p>
+            <div *ngIf="physician && item.encounterId">
+              <a class="back-link" [routerLink]="['/unidades', item.unitId, 'atendimentos', item.encounterId]">
+                <app-icon name="clipboard"/> Abrir prontuário
+              </a>
+            </div>
+            <app-patient-prescriptions *ngIf="!physician && item.hasPrescriptions"
+              [unitId]="item.unitId" [consultationId]="item.id"/>
+          </div>
+        </details>
       </li>
     </ul>
     <nav *ngIf="historyOffset || historyHasMore" class="history-pages" aria-label="Páginas do histórico de consultas">

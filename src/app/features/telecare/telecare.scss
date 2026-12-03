@@ -3,8 +3,7 @@
 .resume-consultation .stack { gap: .25rem; }
 .telecare-layout { display: grid; gap: clamp(1rem, 2vw, 1.5rem); align-items: start; }
 .call-column, .clinical-column { min-width: 0; }
-.call-setup { max-width: 44rem; }
-.call-setup .video-stage { max-height: 15rem; }
+.history-dashboard .video-stage { max-height: 15rem; }
 .video-stage { position: relative; overflow: hidden; background: #122021; color: #f1f7f6; border-radius: .65rem; aspect-ratio: 16 / 10; }
 .video-media { position: absolute; inset: 0; }
 .video-empty { position: absolute; inset: 0; display: grid; justify-items: center; align-content: center; gap: .5rem; padding: 1rem; text-align: center; }

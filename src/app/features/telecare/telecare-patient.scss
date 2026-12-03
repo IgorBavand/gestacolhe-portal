@@ -37,26 +37,29 @@
   background: rgb(255 255 255 / .15);
 }
 .urgent-care-banner[aria-expanded='true'] .urgent-care-chevron { transform: rotate(90deg); }
-.patient-dashboard { grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); }
+.history-dashboard { grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); }
 .patient-in-call { max-width: 52rem; margin-inline: auto; }
 .patient-queue-action { display: grid; justify-items: start; gap: .75rem; }
-.patient-history { min-width: 0; }
+.consultation-history { min-width: 0; }
 .history-empty { display: grid; justify-items: center; gap: .65rem; padding: 1.5rem 1rem; text-align: center; }
 .history-empty app-icon { color: var(--color-primary); }
 .history-list { list-style: none; margin: 0; padding: 0; }
-.history-list li {
+.history-list li { border-top: 1px solid var(--line); }
+.history-summary {
+  display: inline-flex;
+  width: calc(100% - 1.4rem);
+  vertical-align: middle;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: .5rem 1rem;
   padding: .9rem 0;
-  border-top: 1px solid var(--line);
 }
-.history-entry time { font-weight: 650; }
-.history-prescriptions { flex-basis: 100%; }
+.history-list summary { cursor: pointer; }
+.history-details { padding: .15rem 0 .9rem 1.25rem; }
 .history-list .badge[data-status='CANCELLED'] { background: var(--color-canvas); color: var(--color-muted); }
 .history-pages { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem; }
 @media (max-width: 760px) {
-  .patient-dashboard { grid-template-columns: minmax(0, 1fr); }
+  .history-dashboard { grid-template-columns: minmax(0, 1fr); }
 }

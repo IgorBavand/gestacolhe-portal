@@ -64,6 +64,13 @@ describe('Teleatendimento', () => {
     const sdk = { createLocalTracks: jasmine.createSpy('createLocalTracks').and.resolveTo([localTrack]), connect: jasmine.createSpy('connect').and.resolveTo(room) };
     let active: typeof consultation | null = null;
     const request = jasmine.createSpy('request').and.callFake((method: string, path: string) => {
+      if (path.startsWith('/units/unit/telecare/physician/history?')) return of({
+        hasMore: false, consultations: [{
+          id: 'previous-consultation', unitId: unit.id, unitName: unit.name, status: 'CLOSED',
+          patientName: 'Paciente do histórico', encounterId: 'previous-encounter', requestedAt: consultation.requestedAt,
+          finishedAt: '2026-01-01T12:40:00Z'
+        }]
+      });
       if (path.endsWith('/active')) return of(active);
       if (path.endsWith('/queue')) return of({ waiting: 2, patients: [
         { id: 'someone-else', fullName: 'Outra paciente', birthDate: '1995-05-20', requestedAt: consultation.requestedAt },
@@ -113,6 +120,13 @@ describe('Teleatendimento', () => {
     fixture.detectChanges();
     const component = fixture.componentInstance;
     const page = fixture.nativeElement as HTMLElement;
+    const consultationDetails = page.querySelector<HTMLDetailsElement>('.consultation-history details')!;
+    expect(consultationDetails.open).toBeFalse();
+    consultationDetails.querySelector('summary')!.click();
+    expect(consultationDetails.open).toBeTrue();
+    expect(consultationDetails.textContent).toContain('Paciente do histórico');
+    expect(consultationDetails.textContent).toContain('Encerramento');
+    expect(consultationDetails.querySelector('a')?.getAttribute('href')).toBe('/unidades/unit/atendimentos/previous-encounter');
     const attend = Array.from(page.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Atender por vídeo')!;
     expect(attend.disabled).toBeTrue();
     page.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click();
@@ -214,6 +228,8 @@ describe('Teleatendimento', () => {
           unitId: 'unit',
           unitName: nextPage ? 'Unidade de referência' : 'Unidade de teste',
           hasPrescriptions: !nextPage,
+          physicianName: nextPage ? null : 'Médico de teste',
+          finishedAt: '2025-11-28T12:30:00Z',
           requestedAt: '2025-11-28T12:00:00Z'
         }] });
       }
@@ -265,8 +281,14 @@ describe('Teleatendimento', () => {
     expect(fixture.componentInstance.clinicalIds).toEqual([]);
     fixture.detectChanges();
     expect(page.querySelector('h1')?.textContent).toBe('Portal da gestante');
-    const history = page.querySelector('.patient-history')!;
+    const history = page.querySelector('.consultation-history')!;
     expect(history.textContent).toContain('Concluída');
+    const consultationDetails = history.querySelector<HTMLDetailsElement>('details')!;
+    expect(consultationDetails.open).toBeFalse();
+    consultationDetails.querySelector('summary')!.click();
+    expect(consultationDetails.open).toBeTrue();
+    expect(consultationDetails.textContent).toContain('Médico de teste');
+    expect(consultationDetails.textContent).toContain('Encerramento');
     history.querySelector<HTMLButtonElement>('app-patient-prescriptions button')!.click();
     fixture.detectChanges();
     const downloadButton = history.querySelector<HTMLButtonElement>('[aria-label="Baixar PDF de Medicamento sintético"]')!;

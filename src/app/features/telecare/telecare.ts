@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
 import { Component, ElementRef, HostListener, inject, InjectionToken, OnDestroy, OnInit, ViewChild } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom, interval, Subscription } from 'rxjs';
 import { EncounterComponent } from '../encounters/encounter';
 import { PatientPrescriptionsComponent } from '../prescriptions/patient-prescriptions';
@@ -23,15 +23,19 @@ interface Consultation {
 }
 interface WaitingPatient { id: string; fullName: string; birthDate: string; requestedAt: string }
 interface VideoAccess { roomSid: string; token: string; expiresAt: string }
-interface PatientConsultationSummary {
+interface ConsultationSummary {
   id: string;
   unitId: string;
   unitName: string;
   status: 'CLOSED' | 'CANCELLED';
   requestedAt: string;
-  hasPrescriptions: boolean;
+  hasPrescriptions?: boolean;
+  finishedAt?: string | null;
+  physicianName?: string | null;
+  patientName?: string;
+  encounterId?: string;
 }
-interface PatientConsultationHistory { consultations: PatientConsultationSummary[]; hasMore: boolean }
+interface ConsultationHistory { consultations: ConsultationSummary[]; hasMore: boolean }
 
 export const LOAD_VIDEO = new InjectionToken<() => Promise<Pick<typeof import('twilio-video'), 'connect' | 'createLocalTracks'>>>(
   'Twilio Video loader', { providedIn: 'root', factory: () => () => import('twilio-video') }
@@ -40,7 +44,7 @@ export const LOAD_VIDEO = new InjectionToken<() => Promise<Pick<typeof import('t
 @Component({
   selector: 'app-telecare',
   standalone: true,
-  imports: [CommonModule, IconComponent, EncounterComponent, PatientPrescriptionsComponent],
+  imports: [CommonModule, RouterLink, IconComponent, EncounterComponent, PatientPrescriptionsComponent],
   templateUrl: './telecare.html',
   styleUrls: ['./telecare.scss', './telecare-patient.scss']
 })
@@ -57,7 +61,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
   waitingPatients: WaitingPatient[] = [];
   selectedPatientId?: string;
   urgentCareOpen = false;
-  history: PatientConsultationSummary[] = [];
+  history: ConsultationSummary[] = [];
   historyLoading = false;
   historyError = '';
   historyOffset = 0;
@@ -162,7 +166,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
   private get base() { return '/units/' + encodeURIComponent(this.unitId) + '/telecare/' + (this.physician ? 'physician' : 'patient'); }
 
   ngOnInit() {
-    if (!this.physician) this.loadHistory();
+    this.loadHistory();
     if (!this.physician && !this.unitId && this.units.length) void this.findPatientConsultation();
     else void this.refresh();
     this.timer = interval(5000).subscribe(() => void this.refresh());
@@ -201,7 +205,8 @@ export class TelecareComponent implements OnInit, OnDestroy {
     this.historyLoading = true;
     this.historyError = '';
     const query = '?limit=' + this.historyPageSize + '&offset=' + offset;
-    this.historyRequest = this.portal.request<PatientConsultationHistory>('GET', '/telecare/patient/history' + query).subscribe({
+    const path = this.physician ? this.base + '/history' : '/telecare/patient/history';
+    this.historyRequest = this.portal.request<ConsultationHistory>('GET', path + query).subscribe({
       next: result => {
         this.history = result.consultations;
         this.historyHasMore = result.hasMore;
@@ -220,7 +225,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
     });
   }
 
-  trackHistory(_index: number, consultation: PatientConsultationSummary) { return consultation.id; }
+  trackHistory(_index: number, consultation: ConsultationSummary) { return consultation.id; }
 
   @HostListener('document:click')
   @HostListener('document:keydown')
@@ -329,7 +334,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
       } else if (!result && !terminal) this.consultation = null;
       if (this.room && this.consultation?.status !== 'READY') this.disconnect();
       this.updatePatientEntryPrompt();
-      if (!this.physician && !terminal && (result?.status === 'CLOSED' || result?.status === 'CANCELLED')) {
+      if (!terminal && (this.consultation?.status === 'CLOSED' || this.consultation?.status === 'CANCELLED')) {
         this.loadHistory(0);
       }
     } catch (error) {
@@ -401,7 +406,7 @@ export class TelecareComponent implements OnInit, OnDestroy {
       }
       this.connectionNote = '';
       if (action === 'close' || action === 'cancel') this.disconnect();
-      if (!this.physician && action === 'cancel') this.loadHistory(0);
+      if (action === 'close' || (!this.physician && action === 'cancel')) this.loadHistory(0);
       if (action === 'claim' && !result) this.connectionNote = 'Nenhuma paciente disponível na fila.';
       connectAfterAction = this.physician && (action === 'claim' || action === 'start') &&
         !!result && this.consultation?.status === 'READY';
