@@ -33,6 +33,7 @@ const paths: Record<string, string> = {
   document: 'M6 3h8l4 4v14H6ZM14 3v5h4M9 12h6m-6 4h6',
   prescription: 'M6 3h8l4 4v14H6ZM14 3v5h4M8 14h8m-4-4v8',
   download: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
+  trash: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
   'message-square': 'M4 4h16v12H9l-5 4Zm4 5h8m-8 3h5',
   calendar: 'M4 6h16v15H4zM4 10h16M8 3v5m8-5v5',
   search: 'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-2 4 6 6'

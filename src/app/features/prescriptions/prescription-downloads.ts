@@ -11,11 +11,11 @@ import { downloadPrescription, Prescription } from './prescription-pdf';
   template: `
     <p *ngIf="error" class="error" role="alert">{{error}}</p>
     <div class="record-row" *ngFor="let item of prescriptions; trackBy: trackPrescription">
-      <div><strong>{{item.medication.medicine}}</strong>
-        <small>{{item.medication.strength}} · {{item.issuedAt | date:'dd/MM/yyyy, HH:mm'}}</small>
+      <div><strong>{{medicineNames(item)}}</strong>
+        <small>{{item.issuedAt | date:'dd/MM/yyyy, HH:mm'}} · {{item.medications.length}} {{item.medications.length === 1 ? 'medicamento' : 'medicamentos'}}</small>
       </div>
       <button type="button" [disabled]="!!downloading" (click)="download(item)"
-        [attr.aria-label]="'Baixar PDF de ' + item.medication.medicine">
+        [attr.aria-label]="'Baixar PDF de ' + medicineNames(item)">
         <app-icon name="download"/> {{downloading === item.id ? 'Baixando…' : 'Baixar PDF'}}
       </button>
     </div>
@@ -28,6 +28,7 @@ export class PrescriptionDownloadsComponent {
   error = '';
   constructor(private portal: Portal) {}
   trackPrescription(_index: number, item: Prescription) { return item.id; }
+  medicineNames(item: Prescription) { return item.medications.map(medication => medication.medicine).join(', '); }
 
   async download(item: Prescription) {
     if (this.downloading) return;

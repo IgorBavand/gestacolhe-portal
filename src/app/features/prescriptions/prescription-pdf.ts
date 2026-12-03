@@ -20,7 +20,7 @@ export interface Prescription {
   physicianName: string;
   registration: string;
   registrationRegion: string;
-  medication: PrescribedMedicine;
+  medications: PrescribedMedicine[];
 }
 
 export async function downloadPrescription(portal: Portal, path: string, id: string) {

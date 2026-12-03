@@ -1,10 +1,16 @@
 import { CommonModule } from '@angular/common';
-import { Component, Input, OnDestroy, OnInit } from '@angular/core';
+import { Component, Input, OnChanges, OnDestroy, SimpleChanges } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import { message, Portal } from '../../core/session';
+import { IconComponent } from '../../shared/icon';
 import { PrescriptionDownloadsComponent } from './prescription-downloads';
-import { downloadPrescription, PrescribedMedicine, Prescription } from './prescription-pdf';
+import type { PrescribedMedicine, Prescription } from './prescription-pdf';
+
+interface PrescriptionDraft {
+  version: number;
+  medications: PrescribedMedicine[];
+}
 
 const fields = [
   { name: 'medicine', label: 'Medicamento', max: 120 },
@@ -19,13 +25,14 @@ const fields = [
 @Component({
   selector: 'app-prescriptions',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, PrescriptionDownloadsComponent],
+  imports: [CommonModule, ReactiveFormsModule, IconComponent, PrescriptionDownloadsComponent],
   template: `
     <section class="panel stack" *ngIf="canPrescribe">
       <h2>Receitar medicamento</h2>
-      <p>Preencha os campos para registrar a receita no atendimento. O PDF será disponibilizado no histórico da paciente como cópia sem assinatura digital.</p>
-      <form class="stack" [formGroup]="form" (ngSubmit)="prescribe()">
-        <fieldset class="stack" [disabled]="saving">
+      <p>Adicione os medicamentos ao rascunho da consulta. A paciente recebe um único PDF ao enviar a prescrição.</p>
+      <p *ngIf="draftLoading" role="status">Carregando rascunho…</p>
+      <form class="stack" [formGroup]="form" (ngSubmit)="addMedication()" *ngIf="draft">
+        <fieldset class="stack" [disabled]="saving || draftLoading">
           <legend>Medicamento</legend>
           <div class="form-grid">
             <label *ngFor="let field of fields">{{field.label}}
@@ -36,10 +43,38 @@ const fields = [
             <textarea formControlName="instructions" rows="3" maxlength="400"></textarea>
           </label>
         </fieldset>
-        <div><button type="submit" class="primary" [disabled]="saving || form.invalid">{{saving ? 'Registrando…' : 'Prescrever e gerar PDF'}}</button></div>
+        <div class="inline">
+          <button type="submit" [disabled]="saving || draftLoading || draftOutdated || form.invalid || draft.medications.length >= 20">Adicionar medicamento</button>
+          <button *ngIf="form.dirty" type="button" [disabled]="saving" (click)="form.reset()">Limpar campos</button>
+        </div>
       </form>
+      <ng-container *ngIf="draft as current">
+        <h3>Medicamentos da prescrição</h3>
+        <p *ngIf="!current.medications.length">Nenhum medicamento adicionado.</p>
+        <ol *ngIf="current.medications.length">
+          <li class="record-row" *ngFor="let medication of current.medications; index as index">
+            <div><strong>{{medication.medicine}}</strong>
+              <small>{{medication.strength}} · {{medication.dose}} · {{medication.route}}</small>
+              <small>{{medication.frequency}} · {{medication.duration}} · Quantidade {{medication.quantity}}</small>
+              <small *ngIf="medication.instructions">{{medication.instructions}}</small>
+            </div>
+            <button type="button" [disabled]="saving || draftLoading || draftOutdated" (click)="removeMedication(index)"
+              [attr.aria-label]="'Remover ' + medication.medicine" title="Remover medicamento">
+              <app-icon name="trash"/>
+            </button>
+          </li>
+        </ol>
+        <p *ngIf="current.medications.length">O PDF fica disponível como cópia sem assinatura digital.</p>
+        <div>
+          <button type="button" class="primary" [disabled]="saving || draftLoading || draftOutdated || !current.medications.length || form.dirty"
+            (click)="sendPrescription()">Enviar prescrição</button>
+        </div>
+        <small *ngIf="form.dirty && current.medications.length">Adicione o medicamento em edição ou limpe os campos antes de enviar.</small>
+      </ng-container>
       <p *ngIf="notice" class="notice" role="status">{{notice}}</p>
-      <p *ngIf="saveError" class="error" role="alert">{{saveError}}</p>
+      <div *ngIf="saveError" class="error" role="alert">{{saveError}}
+        <button *ngIf="!draft || draftOutdated" type="button" [disabled]="draftLoading" (click)="loadDraft()">Atualizar rascunho</button>
+      </div>
     </section>
     <section class="panel stack">
       <h2>Receitas deste atendimento</h2>
@@ -52,7 +87,7 @@ const fields = [
     </section>
   `
 })
-export class PrescriptionsComponent implements OnInit, OnDestroy {
+export class PrescriptionsComponent implements OnChanges, OnDestroy {
   @Input() path = '';
   @Input() canPrescribe = false;
   get downloadPath() { return this.portal.unitPath + this.path + '/prescriptions'; }
@@ -63,19 +98,27 @@ export class PrescriptionsComponent implements OnInit, OnDestroy {
     quantity: ['', Validators.required], instructions: ['']
   });
   prescriptions: Prescription[] = [];
+  draft?: PrescriptionDraft;
+  draftLoading = false;
+  draftOutdated = false;
   loading = false;
   saving = false;
   loadError = '';
   saveError = '';
   notice = '';
   private listRequest?: Subscription;
+  private draftRequest?: Subscription;
   private saveRequest?: Subscription;
-  private attempt?: { key: string; payload: string };
+  private attempt?: { key: string; version: number };
 
   constructor(private fb: FormBuilder, private portal: Portal) {}
-  ngOnInit() { this.load(); }
+  ngOnChanges(changes: SimpleChanges) {
+    if (changes['path']) this.load();
+    if (this.canPrescribe && (changes['path'] || changes['canPrescribe'])) this.loadDraft();
+  }
   ngOnDestroy() {
     this.listRequest?.unsubscribe();
+    this.draftRequest?.unsubscribe();
     this.saveRequest?.unsubscribe();
   }
 
@@ -89,8 +132,19 @@ export class PrescriptionsComponent implements OnInit, OnDestroy {
     });
   }
 
-  prescribe() {
-    if (this.saving || this.form.invalid || !this.canPrescribe) return;
+  loadDraft() {
+    this.draftRequest?.unsubscribe();
+    this.draftLoading = true;
+    this.saveError = '';
+    this.draftRequest = this.portal.records<PrescriptionDraft>('GET', this.path + '/prescriptions/draft').subscribe({
+      next: draft => { this.draft = draft; this.draftLoading = false; this.draftOutdated = false; },
+      error: error => { this.saveError = message(error); this.draftLoading = false; }
+    });
+  }
+
+  addMedication() {
+    if (this.saving || this.draftLoading || this.form.invalid || !this.canPrescribe ||
+        !this.draft || this.draft.medications.length >= 20) return;
     const medication: PrescribedMedicine = this.form.getRawValue();
     for (const field of fields) medication[field.name] = medication[field.name].trim();
     medication.instructions = medication.instructions.trim();
@@ -98,26 +152,56 @@ export class PrescriptionsComponent implements OnInit, OnDestroy {
       this.saveError = 'Preencha todos os campos obrigatórios.';
       return;
     }
-    const payload = JSON.stringify(medication);
-    if (this.attempt?.payload !== payload) this.attempt = { key: crypto.randomUUID(), payload };
+    this.saveDraft([...this.draft.medications, medication], true);
+  }
+
+  removeMedication(index: number) {
+    if (this.saving || this.draftLoading || !this.canPrescribe || !this.draft) return;
+    this.saveDraft(this.draft.medications.filter((_item, position) => position !== index));
+  }
+
+  private saveDraft(medications: PrescribedMedicine[], clearForm = false) {
+    if (!this.draft || this.draftOutdated) return;
     this.saving = true;
     this.saveError = '';
     this.notice = '';
-    this.saveRequest = this.portal.records<Prescription>('POST', this.path + '/prescriptions', medication, this.attempt.key).subscribe({
-      next: async item => {
-        this.attempt = undefined;
-        this.form.reset();
-        this.notice = 'Receita registrada e vinculada ao atendimento.';
-        this.load();
-        try {
-          await downloadPrescription(this.portal, this.downloadPath, item.id);
-        } catch {
-          this.saveError = 'Receita registrada. Use Baixar PDF para tentar novamente.';
-        } finally {
-          this.saving = false;
-        }
+    this.saveRequest = this.portal.records<PrescriptionDraft>('PUT', this.path + '/prescriptions/draft', {
+      version: this.draft.version, medications
+    }).subscribe({
+      next: draft => {
+        this.draft = draft;
+        this.saving = false;
+        if (clearForm) this.form.reset();
       },
-      error: error => { this.saveError = message(error); this.saving = false; }
+      error: error => this.handleSaveError(error)
     });
+  }
+
+  sendPrescription() {
+    const draft = this.draft;
+    if (this.saving || this.draftLoading || this.draftOutdated || !this.canPrescribe ||
+        !draft?.medications.length || this.form.dirty) return;
+    if (this.attempt?.version !== draft.version) this.attempt = { key: crypto.randomUUID(), version: draft.version };
+    this.saving = true;
+    this.saveError = '';
+    this.notice = '';
+    this.saveRequest = this.portal.records<Prescription>('POST', this.path + '/prescriptions', {
+      draftVersion: draft.version
+    }, this.attempt.key).subscribe({
+      next: () => {
+        this.attempt = undefined;
+        this.saving = false;
+        this.notice = 'Prescrição enviada. O PDF já está disponível para a paciente.';
+        this.loadDraft();
+        this.load();
+      },
+      error: error => this.handleSaveError(error)
+    });
+  }
+
+  private handleSaveError(error: { status?: number }) {
+    this.saveError = message(error);
+    this.draftOutdated = error.status === 409;
+    this.saving = false;
   }
 }

@@ -236,13 +236,13 @@ describe('Teleatendimento', () => {
       if (path === '/units/unit/telecare/patient/completed-consultation/prescriptions') {
         return of([{
           id: 'prescription', issuedAt: '2025-11-28T12:00:00Z',
-          medication: { medicine: 'Medicamento sintético', strength: 'Apresentação de teste' }
+          medications: [{ medicine: 'Medicamento sintético', strength: 'Apresentação de teste' }]
         }]);
       }
       if (path === '/units/unit/telecare/patient/consultation/prescriptions') {
         return of([{
           id: 'current-prescription', issuedAt: '2025-11-28T12:00:00Z',
-          medication: { medicine: 'Receita da consulta atual', strength: 'Apresentação de teste' }
+          medications: [{ medicine: 'Receita da consulta atual', strength: 'Apresentação de teste' }]
         }]);
       }
       if (path === tokenPath) return physicianConnected
