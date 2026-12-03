@@ -5,7 +5,7 @@
   </div>
 </header>
 
-<header *ngIf="!physician" class="patient-heading">
+<header *ngIf="!physician && !patientInCall" class="patient-heading">
   <div class="patient-brand">
     <span class="brand-mark"><app-icon name="brand"/></span>
     <div><strong>Gestacolhe</strong><small>Acolhimento obstétrico</small></div>
@@ -35,13 +35,13 @@
   </button>
 </section>
 
-<div class="telecare-layout" [class.with-record]="inClinicalWorkspace"
-  [class.history-dashboard]="!room && !inClinicalWorkspace && (physician || urgentCareOpen)" [class.patient-in-call]="!physician && !!room">
+<div class="telecare-layout" [class.with-record]="inRoomWorkspace"
+  [class.history-dashboard]="!room && !inClinicalWorkspace && (physician || urgentCareOpen)">
   <div class="call-column" [attr.id]="physician ? null : 'patient-urgent-care'" [hidden]="!physician && !urgentCareOpen">
     <section class="panel stack call-video"
       [hidden]="physician ? !consultation?.encounterId && !room && consultation?.status !== 'READY' : !room"
       aria-labelledby="video-heading">
-      <h1 *ngIf="inClinicalWorkspace; else videoTitle" id="video-heading">Atendimento por vídeo</h1>
+      <h1 *ngIf="inRoomWorkspace; else videoTitle" id="video-heading">Atendimento por vídeo</h1>
       <ng-template #videoTitle><h2 id="video-heading"><app-icon name="video"/> Videochamada</h2></ng-template>
       <div class="video-stage">
         <div #remoteMedia class="video-media" [class.camera-off]="!peerVideo"></div>
@@ -58,18 +58,20 @@
       <div *ngIf="room || consultation?.status === 'READY'" class="inline">
         <button type="button" aria-label="Microfone" [title]="microphone ? 'Desligar microfone' : 'Ligar microfone'"
           [attr.aria-pressed]="microphone" [disabled]="busy || changingMedia" (click)="toggleMedia('audio')">
-          <app-icon *ngIf="inClinicalWorkspace; else microphoneText" [name]="microphone ? 'microphone' : 'microphone-off'"/>
+          <app-icon *ngIf="inRoomWorkspace; else microphoneText" [name]="microphone ? 'microphone' : 'microphone-off'"/>
           <ng-template #microphoneText>Microfone {{microphone ? 'ligado' : 'desligado'}}</ng-template>
         </button>
         <button type="button" aria-label="Câmera" [title]="camera ? 'Desligar câmera' : 'Ligar câmera'"
           [attr.aria-pressed]="camera" [disabled]="busy || changingMedia" (click)="toggleMedia('video')">
-          <app-icon *ngIf="inClinicalWorkspace; else cameraText" [name]="camera ? 'video' : 'video-off'"/>
+          <app-icon *ngIf="inRoomWorkspace; else cameraText" [name]="camera ? 'video' : 'video-off'"/>
           <ng-template #cameraText>Câmera {{camera ? 'ligada' : 'desligada'}}</ng-template>
         </button>
         <button type="button" *ngIf="room && playbackBlocked" aria-label="Reproduzir áudio e vídeo" title="Reproduzir áudio e vídeo" (click)="resumePlayback()">
-          <app-icon *ngIf="inClinicalWorkspace" name="play"/><span [hidden]="inClinicalWorkspace">Reproduzir áudio e vídeo</span>
+          <app-icon *ngIf="inRoomWorkspace" name="play"/><span [hidden]="inRoomWorkspace">Reproduzir áudio e vídeo</span>
         </button>
-        <button *ngIf="room && !physician" type="button" (click)="disconnect()">Sair do vídeo</button>
+        <button *ngIf="patientInCall" type="button" aria-label="Sair do vídeo" title="Sair do vídeo" (click)="disconnect()">
+          <app-icon name="hangup"/>
+        </button>
         <button *ngIf="physician && consultation?.status === 'READY'" type="button" aria-label="Encerrar sala"
           title="Encerrar sala" [disabled]="busy" (click)="action('close')">
           <app-icon *ngIf="inClinicalWorkspace" name="hangup"/><span [hidden]="inClinicalWorkspace">Encerrar sala</span>
@@ -78,17 +80,17 @@
     </section>
 
     <section class="panel stack call-status" aria-labelledby="telecare-status">
-      <h2 id="telecare-status" [class.call-status-title]="inClinicalWorkspace">
+      <h2 id="telecare-status" [class.call-status-title]="inRoomWorkspace">
         <app-icon *ngIf="!physician" name="video"/>{{physician ? 'Situação do atendimento' : 'Atendimento por vídeo'}}
       </h2>
-      <label *ngIf="!physician && units.length > 1">
+      <label *ngIf="!physician && !patientInCall && units.length > 1">
         Unidade
         <select #unit [value]="unitId" [disabled]="busy || !!room" (change)="selectUnit(unit.value)">
           <option value="">Selecione uma unidade</option>
           <option *ngFor="let item of units" [value]="item.id">{{item.name}}</option>
         </select>
       </label>
-      <p *ngIf="!inClinicalWorkspace && selectedUnitName as name"><app-icon name="building"/> {{name}}</p>
+      <p *ngIf="!inRoomWorkspace && selectedUnitName as name"><app-icon name="building"/> {{name}}</p>
       <p *ngIf="error" class="error" role="alert">{{error}}</p>
       <p *ngIf="statusError" class="error" role="alert">{{statusError}}
         <button type="button" aria-label="Atualizar estado" title="Atualizar estado" [disabled]="busy" (click)="refresh()">
@@ -137,7 +139,7 @@
         <div *ngIf="!room && active.status !== 'WAITING'">
           <button type="button" [disabled]="busy" (click)="action('cancel')">Sair da espera</button>
         </div>
-        <app-patient-prescriptions *ngIf="active.hasPrescriptions" [unitId]="unitId" [consultationId]="active.id"/>
+        <app-patient-prescriptions *ngIf="!room && active.hasPrescriptions" [unitId]="unitId" [consultationId]="active.id"/>
       </ng-container>
       <div *ngIf="canReturnToVideoQueue">
         <button type="button" aria-label="Voltar à fila de vídeo" title="Voltar à fila de vídeo" [disabled]="busy" (click)="returnToVideoQueue()">
@@ -218,6 +220,12 @@
   <section *ngFor="let id of clinicalIds; trackBy: trackClinical" class="clinical-column" aria-label="Registro clínico">
     <app-encounter [encounterId]="id"/>
   </section>
+  <ng-container *ngIf="patientInCall && consultation as active">
+    <section class="clinical-column patient-documents stack" aria-labelledby="patient-documents-heading">
+      <h2 id="patient-documents-heading"><app-icon name="prescription"/> Documentos</h2>
+      <app-patient-prescriptions [unitId]="unitId" [consultationId]="active.id" [live]="true"/>
+    </section>
+  </ng-container>
 </div>
 
 <dialog #patientEntryDialog aria-labelledby="patient-entry-title" aria-describedby="patient-entry-description">

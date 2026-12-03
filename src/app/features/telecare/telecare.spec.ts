@@ -239,6 +239,12 @@ describe('Teleatendimento', () => {
           medication: { medicine: 'Medicamento sintético', strength: 'Apresentação de teste' }
         }]);
       }
+      if (path === '/units/unit/telecare/patient/consultation/prescriptions') {
+        return of([{
+          id: 'current-prescription', issuedAt: '2025-11-28T12:00:00Z',
+          medication: { medicine: 'Receita da consulta atual', strength: 'Apresentação de teste' }
+        }]);
+      }
       if (path === tokenPath) return physicianConnected
         ? of({ token: 'patient-token', roomSid: 'room-sid' })
         : throwError(() => new HttpErrorResponse({ status: 409 }));
@@ -345,6 +351,11 @@ describe('Teleatendimento', () => {
     expect(loadVideo).toHaveBeenCalledTimes(1);
     expect(fixture.componentInstance.room).toBe(room as unknown as typeof fixture.componentInstance.room);
     expect(videoPanel.hidden).toBeFalse();
+    const documents = page.querySelector<HTMLElement>('.with-record > .call-column + .patient-documents')!;
+    expect(documents.querySelector('h2')?.textContent).toContain('Documentos');
+    expect(documents.querySelector('[aria-label="Baixar PDF de Receita da consulta atual"]')).not.toBeNull();
+    expect(request).toHaveBeenCalledWith('GET', '/units/unit/telecare/patient/consultation/prescriptions');
+    expect(page.querySelector('.patient-heading')).toBeNull();
     expect(tone.start).toHaveBeenCalledTimes(3);
     await new Promise(resolve => setTimeout(resolve, 0));
     fixture.componentInstance.disconnect();

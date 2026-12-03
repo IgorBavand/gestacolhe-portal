@@ -1,4 +1,5 @@
 :host-context(.auth-shell) { max-width: 73rem; margin-inline: auto; padding: clamp(1rem, 3vw, 2rem); }
+:host(.patient-room) { max-width: none; padding: 0; }
 .patient-heading {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -38,7 +39,8 @@
 }
 .urgent-care-banner[aria-expanded='true'] .urgent-care-chevron { transform: rotate(90deg); }
 .history-dashboard { grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); }
-.patient-in-call { max-width: 52rem; margin-inline: auto; }
+.patient-documents { align-content: start; padding-top: clamp(.75rem, 2vw, 1.5rem); }
+.patient-documents h2 { padding-bottom: .65rem; border-bottom: 1px solid var(--line); }
 .patient-queue-action { display: grid; justify-items: start; gap: .75rem; }
 .consultation-history { min-width: 0; }
 .history-empty { display: grid; justify-items: center; gap: .65rem; padding: 1.5rem 1rem; text-align: center; }

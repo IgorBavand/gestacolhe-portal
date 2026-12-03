@@ -10,7 +10,7 @@ import { downloadPrescription, Prescription } from './prescription-pdf';
   imports: [CommonModule, IconComponent],
   template: `
     <p *ngIf="error" class="error" role="alert">{{error}}</p>
-    <div class="record-row" *ngFor="let item of prescriptions">
+    <div class="record-row" *ngFor="let item of prescriptions; trackBy: trackPrescription">
       <div><strong>{{item.medication.medicine}}</strong>
         <small>{{item.medication.strength}} · {{item.issuedAt | date:'dd/MM/yyyy, HH:mm'}}</small>
       </div>
@@ -27,6 +27,7 @@ export class PrescriptionDownloadsComponent {
   downloading?: string;
   error = '';
   constructor(private portal: Portal) {}
+  trackPrescription(_index: number, item: Prescription) { return item.id; }
 
   async download(item: Prescription) {
     if (this.downloading) return;

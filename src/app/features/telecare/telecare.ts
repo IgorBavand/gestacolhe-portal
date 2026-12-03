@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, HostListener, inject, InjectionToken, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { Component, ElementRef, HostBinding, HostListener, inject, InjectionToken, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom, interval, Subscription } from 'rxjs';
 import { EncounterComponent } from '../encounters/encounter';
@@ -147,6 +147,11 @@ export class TelecareComponent implements OnInit, OnDestroy {
   get inClinicalWorkspace() {
     return this.physician && !!this.openedEncounter && this.consultation?.encounterId === this.openedEncounter;
   }
+
+  @HostBinding('class.patient-room')
+  get patientInCall() { return !this.physician && !!this.room; }
+
+  get inRoomWorkspace() { return this.inClinicalWorkspace || this.patientInCall; }
 
   get clinicalIds() {
     return this.inClinicalWorkspace && this.openedEncounter ? [this.openedEncounter] : [];

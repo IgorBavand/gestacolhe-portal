@@ -59,6 +59,7 @@ button:disabled { opacity: .58; cursor: default; }
 .shell:has(app-telecare .with-record) { display: block; min-height: 0; }
 .shell:has(app-telecare .with-record) > .sidebar,
 .shell:has(app-telecare .with-record) > .workspace > .topbar,
+.shell:has(app-telecare.patient-room) > .workspace > .access-theme,
 .shell:has(app-telecare .with-record) .content > .notice { display: none; }
 .shell:has(app-telecare .with-record) .content { max-width: none; padding: 0; }
 .page-heading { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.55rem; }
