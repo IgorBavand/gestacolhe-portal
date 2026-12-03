@@ -1,5 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { Component, Input } from '@angular/core';
+import { Portal } from '../../core/session';
 import { IconComponent } from '../../shared/icon';
 import { downloadPrescription, Prescription } from './prescription-pdf';
 
@@ -15,24 +16,26 @@ import { downloadPrescription, Prescription } from './prescription-pdf';
       </div>
       <button type="button" [disabled]="!!downloading" (click)="download(item)"
         [attr.aria-label]="'Baixar PDF de ' + item.medication.medicine">
-        <app-icon name="download"/> {{downloading === item.id ? 'Gerando PDF…' : 'Baixar PDF'}}
+        <app-icon name="download"/> {{downloading === item.id ? 'Baixando…' : 'Baixar PDF'}}
       </button>
     </div>
   `
 })
 export class PrescriptionDownloadsComponent {
   @Input() prescriptions: Prescription[] = [];
+  @Input() path = '';
   downloading?: string;
   error = '';
+  constructor(private portal: Portal) {}
 
   async download(item: Prescription) {
     if (this.downloading) return;
     this.downloading = item.id;
     this.error = '';
     try {
-      await downloadPrescription(item);
+      await downloadPrescription(this.portal, this.path, item.id);
     } catch {
-      this.error = 'Não foi possível gerar o PDF. Tente baixar novamente.';
+      this.error = 'Não foi possível baixar o PDF. Tente novamente.';
     } finally {
       this.downloading = undefined;
     }

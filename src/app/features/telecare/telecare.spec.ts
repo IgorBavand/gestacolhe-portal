@@ -201,6 +201,7 @@ describe('Teleatendimento', () => {
     });
     const room = { participants: new Map(), on: jasmine.createSpy('on'),
       removeAllListeners: jasmine.createSpy('removeAllListeners'), disconnect: jasmine.createSpy('disconnect') };
+    const download = jasmine.createSpy('download').and.returnValue(of(new Blob(['%PDF-'], { type: 'application/pdf' })));
     const loadVideo = jasmine.createSpy('loadVideo').and.resolveTo({
       createLocalTracks: jasmine.createSpy('createLocalTracks').and.resolveTo([]),
       connect: jasmine.createSpy('connect').and.resolveTo(room)
@@ -208,7 +209,7 @@ describe('Teleatendimento', () => {
     await TestBed.configureTestingModule({
       imports: [TelecareComponent],
       providers: [provideRouter([]), { provide: ActivatedRoute, useValue: { snapshot: { data: { role: 'patient' } } } },
-        { provide: Portal, useValue: { patientUnits: [unit], request } },
+        { provide: Portal, useValue: { patientUnits: [unit], request, download } },
         { provide: LOAD_VIDEO, useValue: loadVideo }]
     }).compileComponents();
     const fixture = TestBed.createComponent(TelecareComponent);
@@ -238,7 +239,12 @@ describe('Teleatendimento', () => {
     expect(history.textContent).toContain('Concluída');
     history.querySelector<HTMLButtonElement>('app-patient-prescriptions button')!.click();
     fixture.detectChanges();
-    expect(history.querySelector('[aria-label="Baixar PDF de Medicamento sintético"]')).not.toBeNull();
+    const downloadButton = history.querySelector<HTMLButtonElement>('[aria-label="Baixar PDF de Medicamento sintético"]')!;
+    const saveFile = spyOn(HTMLAnchorElement.prototype, 'click');
+    downloadButton.click();
+    await Promise.resolve();
+    expect(download).toHaveBeenCalledWith('/units/unit/telecare/patient/completed-consultation/prescriptions/prescription/pdf');
+    expect(saveFile).toHaveBeenCalled();
     history.querySelectorAll<HTMLButtonElement>('nav button')[1].click();
     fixture.detectChanges();
     expect(history.textContent).toContain('Unidade de referência');

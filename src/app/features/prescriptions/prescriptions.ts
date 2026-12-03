@@ -48,13 +48,14 @@ const fields = [
         <button type="button" (click)="load()">Tentar novamente</button>
       </p>
       <p *ngIf="!loading && !loadError && !prescriptions.length">Nenhuma receita registrada.</p>
-      <app-prescription-downloads [prescriptions]="prescriptions"/>
+      <app-prescription-downloads [prescriptions]="prescriptions" [path]="downloadPath"/>
     </section>
   `
 })
 export class PrescriptionsComponent implements OnInit, OnDestroy {
   @Input() path = '';
   @Input() canPrescribe = false;
+  get downloadPath() { return this.portal.unitPath + this.path + '/prescriptions'; }
   readonly fields = fields;
   readonly form = this.fb.nonNullable.group({
     medicine: ['', Validators.required], strength: ['', Validators.required], dose: ['', Validators.required],
@@ -109,9 +110,9 @@ export class PrescriptionsComponent implements OnInit, OnDestroy {
         this.notice = 'Receita registrada e vinculada ao atendimento.';
         this.load();
         try {
-          await downloadPrescription(item);
+          await downloadPrescription(this.portal, this.downloadPath, item.id);
         } catch {
-          this.saveError = 'Receita registrada. Use Baixar PDF para tentar gerar o arquivo novamente.';
+          this.saveError = 'Receita registrada. Use Baixar PDF para tentar novamente.';
         } finally {
           this.saving = false;
         }

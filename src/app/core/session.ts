@@ -216,6 +216,14 @@ export class Portal {
 
   request<T>(method: string, path: string, body?: unknown, key?: string): Observable<T> {
     if (this.demo) return this.demo.request<T>(method, path, body, key);
+    return this.apiRequest(path, (url, headers) => this.http.request<T>(method, url, { body, headers }), key);
+  }
+
+  download(path: string): Observable<Blob> {
+    return this.apiRequest(path, (url, headers) => this.http.get(url, { headers, responseType: 'blob' }));
+  }
+
+  private apiRequest<T>(path: string, request: (url: string, headers: HttpHeaders) => Observable<T>, key?: string): Observable<T> {
     const base = new URL(this.config!.apiBase, document.baseURI);
     const url = new URL(base.href.replace(/\/$/, '') + path);
     if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname.replace(/\/$/, '') + '/')) {
@@ -227,7 +235,7 @@ export class Portal {
         let headers = new HttpHeaders();
         if (token) headers = headers.set('Authorization', 'Bearer ' + token);
         if (key) headers = headers.set('Idempotency-Key', key);
-        return this.http.request<T>(method, url.href, { body, headers });
+        return request(url.href, headers);
       };
       const access = this.refreshToken && this.expiresAt && Date.now() >= this.refreshBefore
         ? this.refreshAccess(version) : of(this.token);

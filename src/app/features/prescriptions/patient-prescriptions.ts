@@ -20,7 +20,7 @@ import type { Prescription } from './prescription-pdf';
         <button type="button" (click)="load()">Tentar novamente</button>
       </p>
       <p *ngIf="!loading && !error && !prescriptions.length">Nenhuma receita disponível.</p>
-      <app-prescription-downloads [prescriptions]="prescriptions"/>
+      <app-prescription-downloads [prescriptions]="prescriptions" [path]="path"/>
     </ng-container>
   `
 })
@@ -32,6 +32,10 @@ export class PatientPrescriptionsComponent implements OnChanges, OnDestroy {
   error = false;
   prescriptions: Prescription[] = [];
   private request?: Subscription;
+  get path() {
+    return '/units/' + encodeURIComponent(this.unitId) + '/telecare/patient/' +
+      encodeURIComponent(this.consultationId) + '/prescriptions';
+  }
 
   constructor(private portal: Portal) {}
 
@@ -54,9 +58,7 @@ export class PatientPrescriptionsComponent implements OnChanges, OnDestroy {
     this.loading = true;
     this.error = false;
     this.prescriptions = [];
-    const path = '/units/' + encodeURIComponent(this.unitId) + '/telecare/patient/' +
-      encodeURIComponent(this.consultationId) + '/prescriptions';
-    this.request = this.portal.request<Prescription[]>('GET', path).subscribe({
+    this.request = this.portal.request<Prescription[]>('GET', this.path).subscribe({
       next: items => { this.prescriptions = items; this.loading = false; },
       error: () => { this.error = true; this.loading = false; }
     });
