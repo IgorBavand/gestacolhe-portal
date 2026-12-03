@@ -10,6 +10,13 @@ export interface PrescribedMedicine {
   duration: string;
   quantity: string;
   instructions: string;
+  catalogId?: number | null;
+  doseValue?: number | null;
+  doseUnit?: string | null;
+  durationValue?: number | null;
+  durationUnit?: 'HOURS' | 'DAYS' | 'WEEKS' | 'MONTHS' | null;
+  quantityValue?: number | null;
+  quantityUnit?: string | null;
 }
 
 export interface Prescription {
