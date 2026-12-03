@@ -1,4 +1,6 @@
 :host { display: block; }
+.resume-consultation { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
+.resume-consultation .stack { gap: .25rem; }
 .telecare-layout { display: grid; gap: clamp(1rem, 2vw, 1.5rem); align-items: start; }
 .call-column, .clinical-column { min-width: 0; }
 .call-setup { max-width: 44rem; }

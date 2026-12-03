@@ -17,6 +17,7 @@ interface Consultation {
   requestedAt: string;
   encounterId?: string | null;
   canJoinVideo?: boolean;
+  canRejoinVideo?: boolean;
   hasPrescriptions?: boolean;
   videoStatusUnavailable?: boolean;
 }
@@ -76,7 +77,28 @@ export class TelecareComponent implements OnInit, OnDestroy {
 
   get patientCanAttemptJoin() {
     const call = this.consultation;
-    return call?.status === 'READY' && this.promptedPatientCalls.has(call.id);
+    return call?.status === 'READY' && (call.canRejoinVideo === true || this.promptedPatientCalls.has(call.id));
+  }
+
+  get showResumeCard() {
+    const status = this.consultation?.status;
+    return !this.room && (status === 'PREPARING' || status === 'READY') &&
+      (this.physician ? !this.inClinicalWorkspace : !this.urgentCareOpen);
+  }
+
+  async resumeConsultation() {
+    if (this.busy || !this.showResumeCard) return;
+    if (this.physician) {
+      if (this.consultation?.status === 'PREPARING') await this.action('start');
+      else await this.connect();
+      return;
+    }
+    this.urgentCareOpen = true;
+    void this.enableAlertSound();
+    if (this.consultation && (this.canJoinVideo || this.patientCanAttemptJoin)) {
+      this.promptedPatientCalls.add(this.consultation.id);
+      await this.connect();
+    }
   }
 
   get selectedPatient() { return this.waitingPatients.find(patient => patient.id === this.selectedPatientId); }
@@ -141,8 +163,29 @@ export class TelecareComponent implements OnInit, OnDestroy {
 
   ngOnInit() {
     if (!this.physician) this.loadHistory();
-    void this.refresh();
+    if (!this.physician && !this.unitId && this.units.length) void this.findPatientConsultation();
+    else void this.refresh();
     this.timer = interval(5000).subscribe(() => void this.refresh());
+  }
+
+  private async findPatientConsultation() {
+    const revision = this.revision;
+    const results = await Promise.allSettled(this.units.map(async unit => ({
+      unitId: unit.id,
+      consultation: await firstValueFrom(this.portal.request<Consultation | null>('GET',
+        '/units/' + encodeURIComponent(unit.id) + '/telecare/patient/active'))
+    })));
+    if (!this.isCurrent(revision) || this.unitId) return;
+    const active = results.flatMap(result => {
+      if (result.status !== 'fulfilled') return [];
+      const { consultation } = result.value;
+      return consultation && consultation.status !== 'CLOSED' && consultation.status !== 'CANCELLED' ? [result.value] : [];
+    });
+    const match = active.find(item => item.consultation?.status === 'READY' || item.consultation?.status === 'PREPARING') ?? active[0];
+    if (!match) return;
+    this.unitId = match.unitId;
+    this.consultation = match.consultation;
+    this.updatePatientEntryPrompt();
   }
 
   ngOnDestroy() {
@@ -222,10 +265,10 @@ export class TelecareComponent implements OnInit, OnDestroy {
 
   private updatePatientEntryPrompt() {
     if (this.physician || this.destroyed) return;
-    if (this.patientConsultationActive) this.urgentCareOpen = true;
     const call = this.consultation;
+    if (call?.status === 'WAITING' || call?.status === 'CLOSING') this.urgentCareOpen = true;
     const dialog = this.patientEntryDialog.nativeElement;
-    if (!call || !this.canJoinVideo || this.room) {
+    if (!call || !this.urgentCareOpen || !this.canJoinVideo || this.room) {
       dialog.close();
       return;
     }

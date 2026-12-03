@@ -25,6 +25,16 @@
   <app-icon class="urgent-care-chevron" name="chevron"/>
 </button>
 
+<section *ngIf="showResumeCard" class="panel resume-consultation" aria-labelledby="resume-consultation">
+  <div class="stack">
+    <h2 id="resume-consultation"><app-icon name="video"/> Consulta em andamento</h2>
+    <p *ngIf="selectedUnitName">{{selectedUnitName}}</p>
+  </div>
+  <button type="button" class="primary" [disabled]="busy" (click)="resumeConsultation()">
+    <app-icon name="arrow"/> Voltar para a consulta
+  </button>
+</section>
+
 <div class="telecare-layout" [class.with-record]="inClinicalWorkspace" [class.call-setup]="physician && !inClinicalWorkspace"
   [class.patient-dashboard]="!physician && urgentCareOpen && !room" [class.patient-in-call]="!physician && !!room">
   <div class="call-column" [attr.id]="physician ? null : 'patient-urgent-care'" [hidden]="!physician && !urgentCareOpen">
@@ -98,14 +108,14 @@
         <ng-container *ngSwitchCase="'PREPARING'">
           <p role="status">{{physician ? 'Atendimento reservado. A sala ainda não está disponível.' : 'O médico está preparando a sala.'}}</p>
           <div *ngIf="physician" class="inline">
-            <button type="button" class="primary" [disabled]="busy" (click)="action('start')">{{error ? 'Tentar abrir sala novamente' : 'Abrir sala'}}</button>
+            <button *ngIf="!showResumeCard" type="button" class="primary" [disabled]="busy" (click)="action('start')">{{error ? 'Tentar abrir sala novamente' : 'Abrir sala'}}</button>
             <button type="button" [disabled]="busy" (click)="action('cancel')">Cancelar reserva</button>
           </div>
         </ng-container>
         <ng-container *ngSwitchCase="'READY'">
-          <p *ngIf="!inClinicalWorkspace" role="status">{{room ? (peerConnected ? 'Chamada em andamento.' : 'Aguardando a outra pessoa na sala.') : physician ? 'Sala disponível.' : canJoinVideo ? 'O médico está na sala.' : 'Aguardando a entrada do médico.'}}</p>
+          <p *ngIf="!inClinicalWorkspace" role="status">{{room ? (peerConnected ? 'Chamada em andamento.' : 'Aguardando a outra pessoa na sala.') : physician ? 'Sala disponível.' : canJoinVideo ? 'O médico está na sala.' : consultation?.canRejoinVideo ? 'Você pode voltar à sala.' : 'Aguardando a entrada do médico.'}}</p>
           <div class="inline">
-            <button *ngIf="!room && (physician || patientCanAttemptJoin)" type="button" class="primary" aria-label="Entrar na videochamada" title="Entrar na videochamada" [disabled]="busy" (click)="connect()">
+            <button *ngIf="!showResumeCard && !room && (physician || patientCanAttemptJoin)" type="button" class="primary" aria-label="Entrar na videochamada" title="Entrar na videochamada" [disabled]="busy" (click)="connect()">
               <app-icon *ngIf="inClinicalWorkspace" name="video"/><span [hidden]="inClinicalWorkspace">Entrar na videochamada</span>
             </button>
           </div>

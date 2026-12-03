@@ -12,6 +12,36 @@ describe('Teleatendimento', () => {
   const consultation = { id: 'consultation', status: 'READY', requestedAt: '2026-01-01T12:00:00Z', encounterId: 'encounter' };
   const unit = { id: 'unit', name: 'Unidade de teste', role: 'CLINICIAN', canProvideTelecare: true };
 
+  for (const role of ['physician', 'patient']) {
+    it('offers a return card for an existing consultation on login as ' + role, async () => {
+      const request = jasmine.createSpy('request').and.callFake((_method: string, path: string) => {
+        if (path.includes('/history?')) return of({ consultations: [], hasMore: false });
+        if (path.endsWith('/queue')) return of({ waiting: 0, patients: [] });
+        if (path.startsWith('/units/other/')) return of(null);
+        return of({ ...consultation, canJoinVideo: false, canRejoinVideo: role === 'patient' });
+      });
+      await TestBed.configureTestingModule({
+        imports: [TelecareComponent],
+        providers: [provideRouter([]), { provide: ActivatedRoute, useValue: { snapshot: { data: { role } } } },
+          { provide: Portal, useValue: { unit, patientUnits: [{ id: 'other', name: 'Outra unidade' }, unit], request } }]
+      }).compileComponents();
+      const fixture = TestBed.createComponent(TelecareComponent);
+      const component = fixture.componentInstance;
+      const connect = spyOn(component, 'connect').and.resolveTo();
+      fixture.detectChanges();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      fixture.detectChanges();
+
+      const page = fixture.nativeElement as HTMLElement;
+      const card = page.querySelector<HTMLElement>('.resume-consultation')!;
+      expect(card.textContent).toContain(unit.name);
+      expect(page.querySelector('dialog')?.open).toBeFalse();
+      expect(connect).not.toHaveBeenCalled();
+      card.querySelector('button')!.click();
+      expect(connect).toHaveBeenCalledTimes(1);
+    });
+  }
+
   it('opens the clinical workspace on joining and closes the call with one control while preserving the editor', async () => {
     const video = document.createElement('video');
     spyOn(video, 'play').and.resolveTo();
